@@ -1,7 +1,7 @@
-# MeGaMiNeR-z0-Miner v1.0.1-alpha
+# MeGaMiNeR-z0-Miner v2.0.0-alpha development build
 
 CUDA baseline for Z0 mainnet. No developer fee, tuning or clock controls.
-The [DEV02 mainnet test](BASELINE.md) passed. Native HiveOS installation remains unverified.
+The v1 [DEV02 mainnet test](BASELINE.md) passed. Native HiveOS installation remains unverified.
 
 Based on [z0 Network v1.0.0](https://github.com/z0-Network/z0-Miner/tree/f8e739e25091576f234e69983d4efab10f2171db).
 See UPSTREAM.md, LICENSE.upstream and NOTICE for upstream documentation and Apache 2.0 terms.
@@ -13,13 +13,17 @@ The CUDA kernels, nonce search and QUIC share protocol are unchanged.
 With Rust and Cargo installed, run the following from the repository root.
 
 ```sh
-cargo test --release --locked --no-default-features --features cuda
+CARGO_INCREMENTAL=0 cargo test --release --locked --no-default-features --features cuda
 ./package.sh
-(cd dist && sha256sum -c megaminer-z0-1.0.1_alpha.tar.gz.sha256)
+(cd dist && sha256sum -c megaminer-z0-2.0.0_alpha.tar.gz.sha256)
 target/release/z0-miner devices
+bash hive/test.sh
+target/release/z0-miner benchmark --engine cuda --duration 5 --warmup 1
 ```
 
 ## HiveOS custom miner
+
+The links below are for v1.0.1-alpha. The V2 flight sheet targets an unpublished release. Use the local archive for development checks.
 
 [Installation archive](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-1.0.1_alpha.tar.gz) · [Flight sheet JSON](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-flight-sheet.json) · [Rollback release](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v1.0.0-alpha)
 
@@ -56,7 +60,7 @@ The rollback version requires a real wallet or registered worker ID in HiveOS.
 
 Run `bash hive/test.sh` after packaging. It uses a temporary installation and
 simulates invalid payouts, pool outages, directory replacement and GPU ordering.
-DEV02 ran all four methods on two RTX 3060 Laptop GPUs against the official pool.
+For v1.0.1-alpha, DEV02 ran all four methods on two RTX 3060 Laptop GPUs against the official pool.
 The file test redirected /hive-config into a temporary directory on Ubuntu.
 The pool recorded 139 shares across four short runs. The last periodic reports
 showed 37, 31, 33 and 33 accepted shares respectively for direct, registered,

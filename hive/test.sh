@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
+binary=$PWD/target/release/z0-miner
 sheet=hive/megaminer-z0-flight-sheet.json
 archive="$PWD/dist/$(basename "$(jq -r .items[0].miner_config.install_url "$sheet")")"
+source hive/h-manifest.conf
+[[ $archive == "$PWD/dist/$CUSTOM_NAME-$CUSTOM_VERSION.tar.gz" ]]
+(cd dist && sha256sum -c "${archive##*/}.sha256")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 template=$(jq -r .items[0].miner_config.template "$sheet")
@@ -15,6 +19,8 @@ install_fixture() {
     tar -xzf "$archive" -C "$work"
     cd "$work/megaminer-z0"
     source ./h-manifest.conf
+    cmp z0-miner "$binary"
+    [[ $(./z0-miner --version) == "z0-miner ${CUSTOM_VERSION/_/-}" ]]
     sed -i "s|file=/hive-config/|file=$work/hive-config/|" h-run.sh
     cat > z0-miner <<'STUB'
 #!/usr/bin/env bash
@@ -92,4 +98,9 @@ jq -e '.hs_units=="hs" and .hs==[150000000,140000000] and .bus_numbers==[35,45] 
 touch -d '2 minutes ago' "$CUSTOM_LOG_BASENAME.log"
 source ./h-stats.sh
 [[ $khs == 0 && $stats == null ]]
+for sample in '{"hs":[1,null],"ar":[1,0]}' '{"hs":[-1,2],"ar":[1,0]}' '{"hs":[1,2],"ar":["bad",0]}' '{"hs":[1],"ar":[1,0]}'; do
+    jq -c '. + {timestamp:now|floor,uptime:10}' <<< "$sample" | sed 's/^/Z0_HIVE /' > "$CUSTOM_LOG_BASENAME.log"
+    source ./h-stats.sh
+    [[ $khs == 0 && $stats == null ]]
+done
 echo 'Wallet, upgrade, validation, locking and stats tests passed'

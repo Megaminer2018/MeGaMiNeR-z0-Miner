@@ -12,7 +12,11 @@ z0_stats() {
         done)
     jq -ce --arg gpu "$gpu" --arg ver "$CUSTOM_VERSION" '
         ($gpu | split("\n") | map(split(",") | map(try tonumber catch null))) as $g |
-        select((.hs|length)>0 and (.hs|length)==($g|length) and (now - .timestamp)<60 and .timestamp<=now and (.ar|length)==2) |
+        def valid_counter: type=="number" and isfinite and .>=0;
+        select((.hs|type)=="array" and (.hs|length)>0 and (.hs|length)==($g|length)
+          and all(.hs[]; valid_counter) and (.uptime|valid_counter)
+          and (.timestamp|valid_counter) and (now - .timestamp)<60 and .timestamp<=now
+          and (.ar|type)=="array" and (.ar|length)==2 and all(.ar[]; valid_counter)) |
         del(.timestamp) + {algo:"qpow",ver:$ver,hs_units:"hs",
           bus_numbers:($g|map(.[0])),temp:($g|map(.[1])),fan:($g|map(.[2]))}
     ' <<< "$sample"
