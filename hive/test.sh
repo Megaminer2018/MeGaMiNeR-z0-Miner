@@ -30,3 +30,16 @@ CUSTOM_USER_CONFIG='--algorithm Z0'
 CUSTOM_TEMPLATE='z01fixture.bad;worker'
 if source ./h-config.sh 2>/dev/null; then exit 1; fi
 echo 'Flight sheet tests passed'
+CUSTOM_TEMPLATE=.DEV02
+CUSTOM_USER_CONFIG=$'--algorithm Z0\n--z0-address z01fixture'
+source ./h-config.sh
+./h-run.sh | cmp - <(printf '%s\n' --engine cuda --address z01fixture --rig DEV02)
+CUSTOM_TEMPLATE=z01other.DEV02
+if source ./h-config.sh 2>/dev/null; then exit 1; fi
+CUSTOM_TEMPLATE=.DEV02
+CUSTOM_USER_CONFIG='--z0-address YOUR_FULL_Z0_ADDRESS'
+if source ./h-config.sh 2>/dev/null; then exit 1; fi
+exec 8> .miner.lock
+flock -n 8
+if ./h-run.sh 2>/dev/null; then exit 1; fi
+echo 'Address and duplicate-start tests passed'

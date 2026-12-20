@@ -36,3 +36,17 @@ official mainnet pool. Run `bash hive/test.sh` after packaging to test argument 
 Check the log for increasing shares sent and ok counts. Only accepted pool
 acknowledgments increment ok. Z0_HIVE lines carry per-device H/s and share
 counts every ten seconds. Stale telemetry expires after 60 seconds.
+
+## Next wrapper preview
+
+The [SRBMiner 3.9.9 release](https://github.com/doktor83/SRBMiner-Multi/releases/tag/3.9.9)
+provides HiveOS scripts and a compiled miner. Its launcher checks for duplicate
+instances and takes command-line settings. Its stats script queries a local API.
+This wrapper uses a per-installation file lock (util-linux flock), accepts only
+known arguments and keeps log-based telemetry without a listening port.
+
+To supply an address through extra arguments, use `.%WORKER_NAME%` as the
+template and `--algorithm Z0 --z0-address YOUR_FULL_Z0_ADDRESS` as the extra
+configuration. Replace the placeholder with a full mainnet address.
+Conflicting wallet and argument destinations fail configuration. The published
+v1.0.0-alpha only supports the wallet template. The preview has no release URL.

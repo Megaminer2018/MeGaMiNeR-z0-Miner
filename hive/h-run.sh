@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")"
 source ./h-manifest.conf
+exec 9> .miner.lock
+flock -n 9 || { echo "Z0 miner already running" >&2; exit 1; }
 read -r identity < "$CUSTOM_CONFIG_FILENAME"
 [[ $identity =~ ^((z01|z0w)[a-z0-9]+)(\.([A-Za-z0-9_-]{1,32}))?$ ]] || exit 1
 address=${BASH_REMATCH[1]}
