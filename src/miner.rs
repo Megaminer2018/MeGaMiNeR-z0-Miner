@@ -13,6 +13,17 @@ pub mod cli;
 pub mod endpoint;
 #[path = "miner/engines.rs"]
 pub mod engines;
+mod monitor;
+mod fee;
+mod telemetry;
+mod ui;
+
+fn device() -> Option<usize> {
+    #[cfg(feature="cuda")]
+    return engine_cuda::hive_device_index();
+    #[cfg(not(feature="cuda"))]
+    None
+}
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -90,6 +101,7 @@ impl Shared {
 }
 
 struct Share {
+    device: Option<usize>,
     job: Arc<ActiveJob>,
     nonce: [u8; 64],
 }
@@ -99,6 +111,7 @@ struct Share {
 /// thread exiting (seen on Windows: CUDA_ERROR_NOT_INITIALIZED on the next thread), so a
 /// reconnect must reuse the same threads.
 pub struct Workers {
+    fee: fee::Schedule,
     shared: Arc<Shared>,
     shares: mpsc::UnboundedReceiver<Share>,
     connection_epoch: u64,
@@ -112,7 +125,7 @@ impl Workers {
             let (shared, tx, stats) = (shared.clone(), share_tx.clone(), stats.clone());
             std::thread::spawn(move || worker(engine, shared, tx, stats));
         }
-        Self { shared, shares, connection_epoch: 0 }
+        Self { shared, shares, connection_epoch: 0, fee: Default::default() }
     }
 
     /// No pool connection: stop searching and forget shares of the old connection's jobs.
@@ -173,7 +186,7 @@ fn worker(engine: Arc<dyn MinerEngine>, shared: Arc<Shared>, shares: mpsc::Unbou
                     stats.record_hashes(bench::found_progress(start, candidate.nonce, hash_count));
                     // Engines may only vary the low half; never send a nonce off the prefix.
                     if candidate.work[..32] == job.prefix {
-                        let _ = shares.send(Share { job: job.clone(), nonce: candidate.work });
+                        let _ = shares.send(Share { device: device(), job: job.clone(), nonce: candidate.work });
                     }
                     if candidate.nonce >= end {
                         break;
@@ -185,6 +198,7 @@ fn worker(engine: Arc<dyn MinerEngine>, shared: Arc<Shared>, shares: mpsc::Unbou
                     break;
                 }
                 EngineStatus::DeviceLost { .. } => {
+                    monitor::hardware(device());
                     log::error!("{} engine lost its device; worker exiting", engine.name());
                     return;
                 }
@@ -212,6 +226,8 @@ pub async fn run(
 pub async fn run_with(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, token: &str, account: &str, stats: Arc<MinerStats>) -> anyhow::Result<()> {
     workers.idle();
     let result = session(workers, pool, fingerprint, token, account, stats).await;
+    workers.fee.step(true);
+    monitor::offline();
     workers.idle();
     result
 }
@@ -222,6 +238,12 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
     proto::write_message(&mut send, &PoolMessage::Hello { token: token.into(), account: account.into() }).await?;
     // Read on a task of its own: a read cancelled by an outgoing share would lose bytes.
     let mut inbox = proto::spawn_reader(recv);
+    let dev=workers.fee.dev;
+    monitor::connected(dev);
+    log::info!("CONNECTED {} via QUIC/UDP", if dev {"developer"}else{"user"});
+    let mut pending=std::collections::VecDeque::new();
+    let mut deadline=tokio::time::Instant::now();
+    let opened=std::time::Instant::now();
     let shared = workers.shared.clone();
     let share_rx = &mut workers.shares;
     let connection_epoch = workers.connection_epoch;
@@ -230,6 +252,12 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
     let mut jobs: HashMap<u64, Weak<ActiveJob>> = HashMap::new();
     loop {
         tokio::select! {
+            _=tokio::time::sleep_until(deadline), if workers.fee.account.is_some() => {
+                workers.fee.step(false);
+                deadline=tokio::time::Instant::now()+workers.fee.remaining();
+                if workers.fee.changed {return Ok(());}
+                if workers.fee.waiting() && opened.elapsed()>Duration::from_secs(12){anyhow::bail!("no developer job");}
+            },
             msg = proto::next_message(&mut inbox) => match msg? {
                 PoolMessage::Job(j) => match ActiveJob::parse(&j, connection_epoch) {
                     Some(job) => {
@@ -246,11 +274,16 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                         };
                         jobs.retain(|_, job| job.strong_count() != 0);
                         jobs.insert(job.job_id, Arc::downgrade(&job));
+                        monitor::job(job.job_id,job.share_target);
+                        workers.fee.job();
+                        deadline=deadline.min(tokio::time::Instant::now()+workers.fee.remaining());
                         shared.set_job(Some(job));
                     }
                     None => log::warn!("ignoring malformed job {}", j.job_id),
                 },
-                PoolMessage::ShareAck { accepted, reason, found, .. } => {
+                PoolMessage::ShareAck { job_id, accepted, reason, found } => {
+                    let receipt=take_receipt(&mut pending,job_id);
+                    monitor::ack(dev,job_id,receipt,accepted,reason.as_deref().unwrap_or(""));
                     if accepted {
                         stats.shares_accepted.fetch_add(1, Ordering::Relaxed);
                     } else {
@@ -259,9 +292,11 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                     }
                     for f in found {
                         if f == "quantus" {
+                            monitor::block(false);
                             stats.quantus_blocks.fetch_add(1, Ordering::Relaxed);
                             log::info!("share was a Quantus block");
                         } else {
+                            monitor::block(true);
                             stats.z0_blocks.fetch_add(1, Ordering::Relaxed);
                             log::info!("share was a z0 block ({f})");
                         }
@@ -275,6 +310,8 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                 if share.job.connection_epoch != connection_epoch || !share.job.valid.load(Ordering::SeqCst) {
                     continue;
                 }
+                anyhow::ensure!(pending.len()<4096,"pool stopped acknowledging shares");
+                pending.push_back((share.job.job_id,share.device,std::time::Instant::now()));
                 stats.shares_sent.fetch_add(1, Ordering::Relaxed);
                 proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
             }
@@ -298,4 +335,27 @@ impl MinerStats {
             }
         }
     }
+}
+
+// No nonce is returned in a verdict. Avoid guessing GPU or response latency
+// when simultaneous submissions on a single job cannot be disambiguated.
+type Receipt = (u64,Option<usize>,std::time::Instant);
+fn take_receipt(pending:&mut std::collections::VecDeque<Receipt>,id:u64)->Option<(Option<usize>,std::time::Instant)>{
+    let index=pending.iter().position(|p|p.0==id)?;
+    let (_,gpu,time)=pending.remove(index)?;
+    let mut ambiguous=false;
+    for other in pending.iter_mut().filter(|p|p.0==id){
+        if other.1!=gpu{other.1=None;} ambiguous=true;
+    }
+    if ambiguous {None} else {Some((gpu,time))}
+}
+
+#[test]
+fn overlapping_jobs_do_not_guess_gpu(){
+    let now=std::time::Instant::now();
+    let mut q=std::collections::VecDeque::from([(3,Some(0),now),(4,Some(1),now),(3,Some(1),now)]);
+    assert_eq!(take_receipt(&mut q,4),Some((Some(1),now)));
+    assert!(take_receipt(&mut q,3).is_none());
+    assert!(take_receipt(&mut q,3).unwrap().0.is_none());
+    assert_eq!(take_receipt(&mut q,42),None);
 }

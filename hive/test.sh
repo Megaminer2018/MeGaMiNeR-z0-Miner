@@ -19,6 +19,7 @@ install_fixture() {
     tar -xzf "$archive" -C "$work"
     cd "$work/megaminer-z0"
     source ./h-manifest.conf
+    sha256sum -c z0-miner.sha256
     cmp z0-miner "$binary"
     [[ $(./z0-miner --version) == "z0-miner ${CUSTOM_VERSION/_/-}" ]]
     sed -i "s|file=/hive-config/|file=$work/hive-config/|" h-run.sh
@@ -26,6 +27,7 @@ install_fixture() {
 #!/usr/bin/env bash
 printf '%s\n' "$@"
 STUB
+    sha256sum z0-miner > z0-miner.sha256
 }
 cat > "$work/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -43,12 +45,7 @@ case ${FAULT:-} in
     *) echo '{"worker_id":"z0wfixture","address":"z01fixture","address_refused":null}' ;;
 esac
 STUB
-cat > "$work/nvidia-smi" <<'STUB'
-#!/usr/bin/env bash
-echo '00000000:2D:00.0, 72, [N/A]'
-echo '00000000:23:00.0, 65, 34'
-STUB
-chmod +x "$work/curl" "$work/nvidia-smi"
+chmod +x "$work/curl"
 install_fixture
 configure() {
     CUSTOM_TEMPLATE=${template//%WAL%/$1}
@@ -88,19 +85,25 @@ for args in '--algorithm BTC' '--z0-address YOUR_FULL_Z0_ADDRESS' '--z0-address 
     blocked
 done
 configure z01fixture
+printf '\n' >> z0-miner
+blocked
+sha256sum z0-miner > z0-miner.sha256
 exec 8> .miner.lock
 flock -n 8
 blocked
-printf 'Z0_HIVE {"hs":[150000000,140000000],"uptime":10,"ar":[23,2],"timestamp":%s}\n' "$(date +%s)" > "$CUSTOM_LOG_BASENAME.log"
-source ./h-stats.sh
-[[ $khs == 290000 ]]
-jq -e '.hs_units=="hs" and .hs==[150000000,140000000] and .bus_numbers==[35,45] and .temp==[65,72] and .fan==[34,null] and .ar==[23,2]' <<< "$stats" >/dev/null
-touch -d '2 minutes ago' "$CUSTOM_LOG_BASENAME.log"
-source ./h-stats.sh
-[[ $khs == 0 && $stats == null ]]
-for sample in '{"hs":[1,null],"ar":[1,0]}' '{"hs":[-1,2],"ar":[1,0]}' '{"hs":[1,2],"ar":["bad",0]}' '{"hs":[1],"ar":[1,0]}'; do
-    jq -c '. + {timestamp:now|floor,uptime:10}' <<< "$sample" | sed 's/^/Z0_HIVE /' > "$CUSTOM_LOG_BASENAME.log"
+fixture() {
+    jq -c --argjson delta "${2:-0}" '. + {timestamp:((now|floor)+$delta),uptime:10,hs_units:"hs",bus_numbers:[35,45],temp:[65,72],fan:[0,null]}' <<< "$1" > "$CUSTOM_LOG_BASENAME.json"
     source ./h-stats.sh
+}
+fixture '{"hs":[150000000,140000000],"ar":[23,2]}'
+[[ $khs == 290000 ]]
+jq -e '.hs_units=="hs" and .hs==[150000000,140000000] and .bus_numbers==[35,45] and .temp==[65,72] and .fan==[0,null] and .uptime==10 and .ar==[23,2]' <<< "$stats" >/dev/null
+for delta in -61 60; do
+    fixture '{"hs":[1,2],"ar":[0,0]}' "$delta"
+    [[ $khs == 0 && $stats == null ]]
+done
+for sample in '{"hs":[1,null],"ar":[1,0]}' '{"hs":[-1,2],"ar":[1,0]}' '{"hs":[1,2],"ar":["bad",0]}' '{"hs":[1],"ar":[1,0]}'; do
+    fixture "$sample"
     [[ $khs == 0 && $stats == null ]]
 done
 echo 'Wallet, upgrade, validation, locking and stats tests passed'

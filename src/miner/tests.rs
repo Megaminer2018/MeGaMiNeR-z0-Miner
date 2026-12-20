@@ -215,3 +215,52 @@ async fn drops_late_share_when_target_changes_with_same_header_and_prefix() {
     replacement.share_target = hex::encode([0x7f; 64]);
     replaced_job(false, vec![PoolMessage::Job(replacement)], false).await;
 }
+
+// Exercise the production QUIC/epoch path through both account changes.
+// A result from an old device launch must never be resubmitted on a new account.
+#[tokio::test]
+async fn fee_switch_separates_accounts_and_recovers_after_disconnect() {
+    let (pool, fingerprint) = pool();
+    let addr = pool.local_addr().unwrap();
+    let (tx, mut searches) = mpsc::unbounded_channel();
+    let stats = Arc::new(MinerStats::default());
+    let mut workers = Workers::spawn(vec![Arc::new(ControlledEngine(tx))], stats.clone());
+    let shared = workers.shared.clone();
+    let names = ["user.rig", "developer.fee", "user.rig"];
+    let client = tokio::spawn(async move {
+        for name in names {
+            workers.fee.dev = name == "developer.fee";
+            let _ = run_with(&mut workers, addr, &fingerprint, "test", name, stats.clone()).await;
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut late: Option<Search> = None;
+        for (i, name) in names.into_iter().enumerate() {
+            let conn = pool.accept().await.unwrap().await.unwrap();
+            let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+            assert_eq!(proto::read_message(&mut recv).await.unwrap(),
+                PoolMessage::Hello {token:"test".into(), account:name.into()});
+            let generation = shared.generation.load(Ordering::SeqCst);
+            proto::write_message(&mut send, &job(17, (i+1) as u8)).await.unwrap();
+            while shared.generation.load(Ordering::SeqCst) == generation {
+                tokio::task::yield_now().await;
+            }
+            if let Some(old) = late.take() {old.found();}
+            let search = searches.recv().await.unwrap();
+            assert_eq!(search.header,[(i+1) as u8;32]);
+            let nonce=search.found();
+            assert_eq!(proto::read_message(&mut recv).await.unwrap(),
+                PoolMessage::Share {job_id:17,nonce:hex::encode(nonce)});
+            let ledger=if i==1 {"developer_ar"}else{"ar"};
+            let before=monitor::snapshot()[ledger][0].as_u64().unwrap();
+            proto::write_message(&mut send,&PoolMessage::ShareAck{
+                job_id:17,accepted:true,reason:None,found:vec![]
+            }).await.unwrap();
+            while monitor::snapshot()[ledger][0]==before {tokio::task::yield_now().await;}
+            assert_eq!(monitor::snapshot()[ledger][0],before+1);
+            late=Some(searches.recv().await.unwrap());
+            conn.close(0u32.into(),b"account change");
+        }
+    }).await.expect("account switch timed out");
+    client.abort();
+}

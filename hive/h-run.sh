@@ -5,6 +5,7 @@ source ./h-manifest.conf
 exec 9> .miner.lock
 flock -n 9 || { echo "Z0 miner already running" >&2; exit 1; }
 fail() { echo "Z0: $*" >&2; exit 1; }
+sha256sum --check --status z0-miner.sha256 || fail "Executable integrity check failed"
 read -r identity < "$CUSTOM_CONFIG_FILENAME" || fail 'Missing or invalid flight sheet configuration'
 wallet=${identity%%.*}
 rig=rig
@@ -46,5 +47,7 @@ jq -e --arg id "$worker" '
 
 mkdir -p "$(dirname "$CUSTOM_LOG_BASENAME")"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
-export Z0_HIVE=1
-exec ./z0-miner --engine cuda --account "$worker.$rig" > >(tee "$CUSTOM_LOG_BASENAME.log") 2>&1
+export Z0_LOG_FILE="$CUSTOM_LOG_BASENAME.log"
+export Z0_STATS_FILE="$CUSTOM_LOG_BASENAME.json"
+: > "$Z0_STATS_FILE"
+exec ./z0-miner --engine cuda --account "$worker.$rig"

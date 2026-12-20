@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eu
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [[ $remote_ref == refs/heads/development/v2-alpha && $local_sha == "$(git rev-parse HEAD)" ]]; then
+        exec bash scripts/verify-v2.sh </dev/null
+    fi
+done

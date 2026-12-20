@@ -1,5 +1,7 @@
 /target/
 /dist/
 /.upstream/
-/target/
-/dist/
+/megaminer-z0.log*
+
+/target-v2-verify/
+/target-v2-release-verify/

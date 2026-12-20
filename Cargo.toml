@@ -19,6 +19,9 @@ cuda = ["dep:engine-cuda"]
 wgpu = ["dep:engine-gpu"]
 
 [dependencies]
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+crossterm = "0.28"
+signal-hook = "0.3"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive", "env"] }
 env_logger = "0.10"

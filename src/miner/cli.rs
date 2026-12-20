@@ -9,9 +9,9 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use super::{monitor,ui,telemetry,fee};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use engine_cpu::MinerEngine;
@@ -386,8 +386,14 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
 }
 
 fn mine(args: MineArgs) -> anyhow::Result<()> {
+    std::env::set_var("CUDA_DEVICE_ORDER","PCI_BUS_ID");
     let Endpoint { pool, fingerprint, token, account, site } = endpoint(&args)?;
-    log::info!("{}", super::endpoint::first_run_message(args.network, site.as_deref(), &pool, &account, args.address.as_deref()));
+    let mainnet=args.network==super::endpoint::Network::Main;
+    if mainnet {
+        anyhow::ensure!(site.as_deref()==Some("https://pool.z0.network") && pool.starts_with("mine.z0.network:") && !pool.ends_with(":7070") && !pool.ends_with(":7077"),"use the official QPoW endpoint");
+    }
+    eprintln!("MeGaMiNeR {} | QPoW | {} | {pool}",env!("CARGO_PKG_VERSION"),if mainnet{"2% developer active mining time"}else{"non-mainnet fee inactive"});
+    let dev=if mainnet {fee::Schedule::register(&account).map_err(|e|e.to_string()).ok()} else {None};
     // Engines start before the async runtime: GPU initialisation blocks.
     let built = mining_engines(&args)?;
     let mut threads: Vec<Arc<dyn MinerEngine>> = Vec::new();
@@ -401,65 +407,50 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
     }
     anyhow::ensure!(!threads.is_empty(), "no workers");
 
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let cuda_count=built.iter().filter(|b|b.kind==EngineKind::Cuda).map(|b|b.workers).sum::<usize>();
+    let devices=args.engines.devices.clone().unwrap_or_else(||(0..cuda_count).collect());
+    let mut counters=MinerStats::default();
+    counters.hive_hashes.resize_with(cuda_count,Default::default);
+    let stats=Arc::new(counters);
+    monitor::init(&pool,&account,cuda_count,built.iter().map(|b|b.kind.as_str()).collect::<Vec<_>>().join("+"),mainnet);
+    ui::start();
+    monitor::logger();
+    log::info!("MeGaMiNeR {} QPoW {pool} | {}",env!("CARGO_PKG_VERSION"),if mainnet{"2% developer mining time"}else{"fee inactive"});
+    telemetry::start(stats.clone(),devices);
+    let rt=tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
-        // MeGaMiNeR modification: optional HiveOS telemetry for CUDA-only runs.
-        let mut counters = MinerStats::default();
-        if std::env::var_os("Z0_HIVE").is_some() {
-            counters.hive_hashes.resize_with(threads.len(), Default::default);
-        }
-        let stats = Arc::new(counters);
-        {
-            let stats = stats.clone();
-            tokio::spawn(async move {
-                let mut previous = vec![0u64; stats.hive_hashes.len()];
-                let (mut last, mut t) = (0u64, Instant::now());
-                let (t0, mut first) = (Instant::now(), None);
-                loop {
-                    tokio::time::sleep(Duration::from_secs(10)).await;
-                    let h = stats.hashes.load(Ordering::Relaxed);
-                    let seconds = t.elapsed().as_secs_f64();
-                    let rate = (h - last) as f64 / seconds;
-                    if !previous.is_empty() {
-                        let hs: Vec<_> = stats.hive_hashes.iter().zip(&mut previous).map(|(counter, old)| {
-                            let current = counter.load(Ordering::Relaxed);
-                            let delta = current - *old;
-                            *old = current;
-                            delta as f64 / seconds
-                        }).collect();
-                        println!("Z0_HIVE {}", serde_json::json!({
-                            "hs": hs, "uptime": t0.elapsed().as_secs(),
-                            "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
-                            "ar": [stats.shares_accepted.load(Ordering::Relaxed), stats.shares_rejected.load(Ordering::Relaxed)]
-                        }));
-                    }
-                    (last, t) = (h, Instant::now());
-                    // Average since the first interval with work (skips the connect time).
-                    let (h0, since) = *first.get_or_insert((h, Instant::now()));
-                    let avg = if h > h0 { (h - h0) as f64 / since.elapsed().as_secs_f64().max(1e-9) } else { rate };
-                    log::info!(
-                        "{} (avg {}, up {}s) | shares sent {} ok {} bad {} | quantus blocks {} | z0 blocks {}",
-                        pow_core::format_hashrate(rate),
-                        pow_core::format_hashrate(avg),
-                        t0.elapsed().as_secs(),
-                        stats.shares_sent.load(Ordering::Relaxed),
-                        stats.shares_accepted.load(Ordering::Relaxed),
-                        stats.shares_rejected.load(Ordering::Relaxed),
-                        stats.quantus_blocks.load(Ordering::Relaxed),
-                        stats.z0_blocks.load(Ordering::Relaxed),
-                    );
-                }
-            });
-        }
         let mut workers = super::Workers::spawn(threads, stats.clone());
+        if mainnet {
+            workers.fee=fee::Schedule::new(&account);
+            workers.fee.account=dev;
+            if workers.fee.account.is_none(){
+                log::warn!("Developer registration unavailable; mining for user until retry");
+                workers.fee.failed();
+                workers.fee.account=Some(String::new());
+            }
+        }
         loop {
-            let result = match resolve(&pool).await {
-                Ok(addr) => {
-                    log::info!("connecting to pool {addr} as {account}");
-                    super::run_with(&mut workers, addr, &fingerprint, &token, &account, stats.clone()).await
+            workers.fee.begin();
+            let is_dev=workers.fee.dev;
+            if is_dev && workers.fee.account.as_deref()==Some("") {
+                let user=account.clone();
+                match tokio::task::spawn_blocking(move||fee::Schedule::register(&user)).await? {
+                    Ok(name)=>workers.fee.account=Some(name),
+                    Err(e)=>{workers.fee.failed();log::warn!("Developer unavailable: {e}");continue;}
                 }
-                Err(e) => Err(e),
+            }
+            let current=if is_dev {workers.fee.account.clone().unwrap()} else {account.clone()};
+            log::info!("{} session connecting {pool} as {current}",if is_dev{"DEVELOPER 2%"}else{"USER 98%"});
+            let result=match resolve(&pool).await {
+                Ok(addr)=>super::run_with(&mut workers,addr,&fingerprint,&token,&current,stats.clone()).await,
+                Err(e)=>Err(e),
             };
+            if workers.fee.changed {log::info!("Session complete, switching accounts");continue;}
+            if is_dev {
+                log::warn!("Developer connection interrupted: {result:?}. Restoring user immediately");
+                workers.fee.failed();
+                continue;
+            }
             let err = result.err().map(|e| e.to_string()).unwrap_or_else(|| "connection closed".into());
             if args.reconnect_secs == 0 {
                 anyhow::bail!("pool connection ended: {err}");
@@ -474,8 +465,8 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
 pub fn main() -> anyhow::Result<()> {
     // The upstream engines log every search call at info level; keep them to warnings unless
     // RUST_LOG says otherwise.
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,cuda_engine=warn,gpu_engine=warn")).init();
     let cli = Cli::parse();
+    if cli.command.is_some(){ env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,cuda_engine=warn,gpu_engine=warn")).init(); }
     match cli.command {
         Some(Command::Devices { json }) => devices(json),
         Some(Command::Benchmark(args)) => benchmark(args),
