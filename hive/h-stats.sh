@@ -6,12 +6,13 @@ z0_stats() {
     sample=$(tail -100 "$file" | sed -n 's/^Z0_HIVE //p' | tail -1)
     [[ -n $sample ]] || return 1
     gpu=$(nvidia-smi --query-gpu=pci.bus_id,temperature.gpu,fan.speed --format=csv,noheader,nounits |
-        sort | while IFS=, read -r pci temp fan; do
-            printf '%d,%s,%s\n' "0x${pci:9:2}" "$temp" "$fan"
+        LC_ALL=C sort | while IFS=, read -r pci temp fan; do
+            pci=${pci#*:}
+            printf '%d,%s,%s\n' "0x${pci:0:2}" "$temp" "$fan"
         done)
     jq -ce --arg gpu "$gpu" --arg ver "$CUSTOM_VERSION" '
         ($gpu | split("\n") | map(split(",") | map(try tonumber catch null))) as $g |
-        select((.hs|length)>0 and (.hs|length)==($g|length) and (now - .timestamp)<60) |
+        select((.hs|length)>0 and (.hs|length)==($g|length) and (now - .timestamp)<60 and .timestamp<=now and (.ar|length)==2) |
         del(.timestamp) + {algo:"qpow",ver:$ver,hs_units:"hs",
           bus_numbers:($g|map(.[0])),temp:($g|map(.[1])),fan:($g|map(.[2]))}
     ' <<< "$sample"

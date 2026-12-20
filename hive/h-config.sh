@@ -2,6 +2,8 @@
 (
     set -eu
     umask 077
+    # A failed flight sheet update must not restart with a previous payout.
+    : > "${CUSTOM_CONFIG_FILENAME:?}"
     identity=${CUSTOM_TEMPLATE:-}
     readarray -t lines <<< "${CUSTOM_USER_CONFIG:-}"
     args=()
@@ -21,19 +23,21 @@
         esac
         args=("${args[@]:2}")
     done
-    if [[ -n $address ]]; then
-        if [[ -z $identity ]]; then
-            identity=$address
-        elif [[ $identity == .* ]]; then
-            identity=$address$identity
-        elif [[ ${identity%%.*} != "$address" ]]; then
-            echo "Conflicting Z0 payout destinations" >&2
-            exit 1
-        fi
-    fi
-    [[ $identity =~ ^(z01|z0w)[a-z0-9]+(\.[A-Za-z0-9_-]{1,32})?$ ]] || {
-        echo 'Expected a Z0 address or registered worker ID and optional .worker suffix' >&2
+    wallet=${identity%%.*}
+    suffix=${identity#"$wallet"}
+    [[ -z $suffix || $suffix =~ ^\.[A-Za-z0-9_-]{1,32}$ ]] || {
+        echo 'Invalid Z0 worker name' >&2
         exit 1
     }
-    printf '%s\n' "$identity" > "${CUSTOM_CONFIG_FILENAME:?}"
+    case "$wallet" in
+        ''|Z0_PLACEHOLDER|x|placeholder) wallet=${address:-@file} ;;
+        *)
+            [[ $wallet =~ ^(z01|z0w)[a-z0-9]+$ ]] || exit 1
+            [[ -z $address || $address == "$wallet" ]] || {
+                echo 'Conflicting Z0 payout destinations' >&2
+                exit 1
+            }
+            ;;
+    esac
+    printf '%s\n' "$wallet$suffix" > "$CUSTOM_CONFIG_FILENAME"
 )
