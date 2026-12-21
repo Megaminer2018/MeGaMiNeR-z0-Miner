@@ -24,6 +24,7 @@ tar -xzf "$archive" -C "$work"
 dir="$work/$CUSTOM_NAME"
 source "$dir/h-manifest.conf"
 [[ $CUSTOM_NAME == megaminer-z0 && $CUSTOM_VERSION == 3.0.1_beta ]] || { echo 'Unexpected Hive manifest identity' >&2; exit 1; }
+[[ -s "$dir/docs/hiveos-flight-sheet-v3.0.1.svg" ]] || { echo 'Missing graphical HiveOS flight sheet guide' >&2; exit 1; }
 for file in h-run.sh h-config.sh h-stats.sh z0-miner; do
     [[ -x "$dir/$file" ]] || { echo "Missing executable bit: $CUSTOM_NAME/$file" >&2; exit 1; }
 done

@@ -21,6 +21,8 @@ copy_licenses() {
   install -m 0644 "$root/LICENSE" "$root/LICENSE.upstream" "$root/NOTICE" "$dest/"
   install -m 0644 "$root/quantus/LICENSE" "$dest/quantus/LICENSE"
   install -m 0644 "$root/README.md" "$dest/README.md"
+  mkdir -p "$dest/docs"
+  install -m 0644 "$root/docs/hiveos-flight-sheet-v3.0.1.svg" "$dest/docs/"
 }
 copy_nvrtc() {
   local dest=$1 found=0 f

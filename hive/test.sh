@@ -23,6 +23,9 @@ install_fixture() {
     sha256sum -c z0-miner.sha256
     cmp z0-miner "$binary"
     [[ $(./z0-miner --version) == "z0-miner ${CUSTOM_VERSION/_/-}" ]]
+    grep -Fq "$template" docs/hiveos-flight-sheet-v3.0.1.svg
+    grep -Fq "$CUSTOM_USER_CONFIG" docs/hiveos-flight-sheet-v3.0.1.svg
+    grep -Fq "$(jq -r .items[0].miner_config.install_url "$sheet")" docs/hiveos-flight-sheet-v3.0.1.svg
     sed -i "s|file=/hive-config/|file=$work/hive-config/|" h-run.sh
     cat > z0-miner <<'STUB'
 #!/usr/bin/env bash

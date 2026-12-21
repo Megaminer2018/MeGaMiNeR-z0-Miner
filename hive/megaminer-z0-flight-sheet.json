@@ -12,7 +12,7 @@
       "url": "https://pool.z0.network",
       "miner": "megaminer-z0",
       "template": "%WAL%.%WORKER_NAME%",
-      "install_url": "https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta-hiveos-test/megaminer-z0-3.0.1_beta.tar.gz",
+      "install_url": "https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta/megaminer-z0-3.0.1_beta.tar.gz",
       "user_config": "--algorithm Z0"
     },
     "pool_geo": []
