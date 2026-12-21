@@ -124,9 +124,9 @@ jobs:
           Copy-Item 'README.md','LICENSE','LICENSE.upstream','NOTICE' $stage
           New-Item -ItemType Directory -Force -Path (Join-Path $stage 'quantus') | Out-Null
           Copy-Item 'quantus/LICENSE' (Join-Path $stage 'quantus/LICENSE')
-          $cudaBin = Join-Path $env:CUDA_PATH 'bin'
-          $nvrtc = @(Get-ChildItem $cudaBin -Filter '*nvrtc*.dll' -File)
-          if ($nvrtc.Count -lt 2) { throw "Expected NVRTC and NVRTC builtins DLLs under $cudaBin" }
+          $cudaRoot = $env:CUDA_PATH
+          $nvrtc = @(Get-ChildItem $cudaRoot -Filter '*nvrtc*.dll' -File -Recurse)
+          if ($nvrtc.Count -lt 2) { throw "Expected NVRTC and NVRTC builtins DLLs under $cudaRoot" }
           $nvrtc | Copy-Item -Destination $stage
           Push-Location $stage
           try {
