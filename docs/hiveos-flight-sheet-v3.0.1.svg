@@ -20,7 +20,7 @@
 
   <text x="82" y="337" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">WALLET / WORKER ID</text>
   <rect x="82" y="351" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
-  <text x="102" y="384" fill="#202a35" font-family="Arial,sans-serif" font-size="17">z0w3qsrdg4b7ga5</text>
+  <text x="102" y="384" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Your registered Z0 Worker ID</text>
   <text x="82" y="425" fill="#687584" font-family="Arial,sans-serif" font-size="13">Use your registered Z0 Worker ID in the wallet field.</text>
   <text x="570" y="337" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">POOL</text>
   <rect x="570" y="351" width="468" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>

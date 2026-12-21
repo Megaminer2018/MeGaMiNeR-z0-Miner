@@ -153,7 +153,7 @@ jobs:
           retention-days: 30
 
   production-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development/v3-beta' && github.event.head_commit.message == 'publish official v3.0.1-beta release'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development/v3-beta' && github.event.head_commit.message == 'publish sanitized external v3.0.1-beta release'
     needs: [linux-hiveos, windows-x64]
     runs-on: ubuntu-24.04
     permissions:
