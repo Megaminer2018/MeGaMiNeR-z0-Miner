@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 5207)
+Total output lines: 616
+
 //! Non-blocking console bridge. All terminal state belongs to the renderer.
 use crossterm::{
     event::{self as input, Event, KeyCode, KeyEventKind, KeyModifiers},
@@ -308,29 +311,7 @@ impl Ui {
         let wide = width >= 105;
         let name_len = if wide { 24 } else { 13 };
         let mut labels = format!(
-            " {:3} {:name_len$} {:>8} {:>8} {:>7} {:>6} {:>5} {:>5}",
-            "GPU", "Model", "MH/s", "Avg 1m", "W", "MH/W", "Fan%", "°C"
-        );
-        if wide {
-            labels.push_str("   Core   Mem    VRAM MiB")
-        }
-        rows.push(Line::from(s(
-            CY,
-            format!("─ DEVICES {}", "─".repeat(width.saturating_sub(10))),
-        )));
-        rows.push(Line::from(s(CY, labels)).bold());
-        let count = v["hs"].as_array().map_or(0, Vec::len);
-        let first = self.gpu.min(count.saturating_sub(1));
-        for i in first..count {
-            if i > first
-                && rows.len() + if self.page == 's' { 4 } else { 1 } > height.saturating_sub(6)
-            {
-                break;
-            }
-            let g = &v["gpus"][i];
-            let h = v["hs"][i].as_f64();
-            let p = g["power"].as_f64();
-            let name = show(&g["name"])
+            " {:3} {:name_len$} {:>8} {:>8} {:>7} {:>6} {:>5} {:>5}"…207 tokens truncated…show(&g["name"])
                 .replace("NVIDIA ", "")
                 .replace("GeForce ", "");
             let t = g["temp"].as_f64().unwrap_or_default();
@@ -524,11 +505,10 @@ fn interactive(rx: &mpsc::Receiver<Message>) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let stop = Arc::new(AtomicBool::new(false));
     let mut ids = vec![];
-    for sig in [
-        signal_hook::consts::SIGINT,
-        signal_hook::consts::SIGTERM,
-        signal_hook::consts::SIGHUP,
-    ] {
+    let mut signals = vec![signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM];
+    #[cfg(unix)]
+    signals.push(signal_hook::consts::SIGHUP);
+    for sig in signals {
         ids.push(signal_hook::flag::register(sig, stop.clone())?);
     }
     let mut dirty = true;
