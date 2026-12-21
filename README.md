@@ -13,10 +13,14 @@ telemetry for hashrate, power, temperature and clocks.
 | Platform | Package | Verification |
 |---|---|---|
 | Windows 10/11 x64 | `MeGaMiNeR-Z0-Miner-v3.0.1-beta-windows-x64.zip` | Windows CI package build pending. Live GPU mining remains unverified. |
-| Linux x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz` | Rust 1.99.0 CUDA package build pending. |
-| HiveOS x86-64 | `megaminer-z0-3.0.1_beta.tar.gz` | HiveOS CI package build pending; naming contract has a local fixture regression test. |
+| Linux x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz` | Rust 1.99.0 CUDA package build passed in CI. |
+| HiveOS x86-64 | `megaminer-z0-3.0.1_beta.tar.gz` | CI package and HiveOS naming checks passed; public test asset is available below. |
 
-The corrected HiveOS archive will be available from the public test-only prerelease at [v3.0.1-beta-hiveos-test](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.1-beta-hiveos-test) after Linux/HiveOS CI passes. The final V3.0.1 Beta release remains held for live HiveOS validation.
+The Linux archive is marked `linux-x86_64`. The HiveOS archive keeps the
+HiveOS-required `<custom miner>-<version>.tar.gz` form, so it is named
+`megaminer-z0-3.0.1_beta.tar.gz`. The public test-only prerelease is
+[v3.0.1-beta-hiveos-test](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.1-beta-hiveos-test).
+The final V3.0.1 Beta release remains held for live HiveOS validation.
 
 ## Features
 
