@@ -143,14 +143,14 @@ impl State {
         }
     }
 }
-pub fn ack(dev: bool, id: u64, sent: Option<(Option<usize>, Instant)>, ok: bool, reason: &str) {
+pub fn ack(dev: bool, id: u64, sent: (Option<usize>, Instant), ok: bool, reason: &str) {
     let stale = !ok && reason.to_ascii_lowercase().contains("stale");
-    let gpu = sent.and_then(|p| p.0);
-    let latency = sent.map(|p| p.1.elapsed().as_secs_f64() * 1000.);
+    let gpu = sent.0;
+    let latency = sent.1.elapsed().as_secs_f64() * 1000.;
     {
         let mut s = STATE.lock().unwrap();
         s.credit(dev, gpu, ok, stale);
-        s.latency = latency;
+        s.latency = Some(latency);
     }
     let label = if ok {
         "ACCEPTED"
@@ -163,9 +163,7 @@ pub fn ack(dev: bool, id: u64, sent: Option<(Option<usize>, Instant)>, ok: bool,
         "{label} {} job #{id} GPU {} {} {reason}",
         if dev { "developer" } else { "user" },
         gpu.map(|i| i.to_string()).unwrap_or_else(|| "N/A".into()),
-        latency
-            .map(|ms| format!("{ms:.1} ms"))
-            .unwrap_or_else(|| "N/A".into())
+        format!("{latency:.1} ms")
     );
 }
 pub fn logger() {

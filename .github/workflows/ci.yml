@@ -1,0 +1,28 @@
+name: Rust CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RUST_MIN_STACK: 33554432
+  RUSTC_WRAPPER: ""
+  CARGO_INCREMENTAL: 0
+  CARGO_BUILD_JOBS: 1
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Test workspace
+        run: ulimit -s 65536 && cargo test --locked --release --workspace --all-targets
+      - name: Build CUDA release
+        run: ulimit -s 65536 && cargo build --locked --release --no-default-features --features cuda --workspace

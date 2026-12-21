@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Local-only, proposal-only coding clients. Never run a generated shell command.
+# Local-only coding clients. Qwen shell approvals are scoped in .qwen/settings.json.
 set -euo pipefail
 [[ $(hostname -s) == dev02 ]] || exit 1
 root=$(cd "$(dirname "$0")/.." && pwd)
 tools="$HOME/MeGaMiNeR/qwen/tools"
 work="$root/target/local-ai"
-mkdir -p "$work/home" "$work/scratch"
+qwen_home="$HOME/.local/share/megaminer-qwen"
+mkdir -p "$work/home" "$work/scratch" /tmp/megaminer-qwen-scratch "$qwen_home/.qwen"
+cp "$root/scripts/local-ai-qwen-settings.json" "$qwen_home/.qwen/settings.json"
 cd "$work/scratch"
 exec 8>"$work/lock"
 flock -w 90 8 || { echo "Local job running" >&2; exit 1; }
@@ -15,9 +17,18 @@ model=qwen3-coder:30b-32k
 curl --noproxy '*' -fsS "$url/api/tags" | jq -e --arg m "$model" 'any(.models[];.name==$m and .remote_host==null)' >/dev/null
 curl --noproxy '*' -fsS "$url/api/ps" | jq -e --arg m "$model" 'all(.models[];.name==$m)' >/dev/null || { echo 'Wait for other model to unload' >&2; exit 1; }
 prompt=$(cat)
-safe=(env -i HOME="$work/home" PATH="$tools/node/bin:$tools/aider/bin:/usr/bin:/bin" LANG=C.UTF-8 NO_PROXY=127.0.0.1,localhost HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1)
+safe=(env -i HOME="$qwen_home" RUSTUP_HOME=/home/megaminer/.rustup CARGO_HOME="$work/cargo-home" CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 PATH="/home/megaminer/.cargo/bin:$tools/node/bin:$tools/aider/bin:/usr/bin:/bin" LANG=C.UTF-8 NO_PROXY=127.0.0.1,localhost HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1)
 case $1 in
- qwen) "${safe[@]}" OPENAI_API_KEY=local OPENAI_BASE_URL=$url/v1 qwen --bare --exclude-tools agent --max-subagent-depth 1 --auth-type openai --openai-base-url "$url/v1" --model "$model" --telemetry=false --approval-mode plan --advisor off -p "$prompt" ;;
- aider|review) "${safe[@]}" LITELLM_LOCAL_MODEL_COST_MAP=True OLLAMA_API_BASE="$url" OLLAMA_CONTEXT_LENGTH=8192 aider --model "ollama_chat/$model" --chat-history-file "$work/chat.md" --input-history-file "$work/input.txt" --no-detect-urls --no-pretty --no-git --no-check-update --no-analytics --no-show-model-warnings --no-auto-commits --no-suggest-shell-commands --no-stream --chat-mode ask --message "$prompt" ;;
+ qwen)
+   # Qwen runs at the checkout root. Shell access uses exact offline command
+   # approvals from .qwen/settings.json; no blanket shell or YOLO permission.
+   cd "$root"
+   "${safe[@]}" OPENAI_API_KEY=local OPENAI_BASE_URL=$url/v1 OPENAI_API_BASE="$url/v1" CARGO_NET_OFFLINE=true qwen --exclude-tools task --max-subagent-depth 1 --auth-type openai --openai-base-url "$url/v1" --model "$model" --telemetry=false --approval-mode auto --include-directories /home/megaminer/.cargo/bin /home/megaminer/.rustup --advisor off -p "$prompt"
+   ;;
+ qwen-scratch)
+   cd /tmp/megaminer-qwen-scratch
+   "${safe[@]}" OPENAI_API_KEY=local OPENAI_BASE_URL=$url/v1 OPENAI_API_BASE="$url/v1" CARGO_NET_OFFLINE=true qwen --exclude-tools task --max-subagent-depth 1 --auth-type openai --openai-base-url "$url/v1" --model "$model" --telemetry=false --approval-mode auto --include-directories /home/megaminer/.cargo/bin /home/megaminer/.rustup --advisor off -p "$prompt"
+   ;;
+ aider|review) "${safe[@]}" LITELLM_LOCAL_MODEL_COST_MAP=True OLLAMA_API_BASE="$url" OLLAMA_CONTEXT_LENGTH=8192 aider --model-metadata-file "$root/scripts/local-ai-model-metadata.json" --model "ollama_chat/$model" --chat-history-file "$work/chat.md" --input-history-file "$work/input.txt" --no-detect-urls --no-pretty --no-git --no-check-update --no-analytics --no-show-model-warnings --no-auto-commits --no-suggest-shell-commands --no-stream --chat-mode ask --message "$prompt" ;;
  *) exit 2 ;;
 esac

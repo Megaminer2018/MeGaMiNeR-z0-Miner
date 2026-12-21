@@ -47,6 +47,7 @@ jq -e --arg id "$worker" '
 
 mkdir -p "$(dirname "$CUSTOM_LOG_BASENAME")"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export LD_LIBRARY_PATH="$(pwd)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export Z0_LOG_FILE="$CUSTOM_LOG_BASENAME.log"
 export Z0_STATS_FILE="$CUSTOM_LOG_BASENAME.json"
 : > "$Z0_STATS_FILE"

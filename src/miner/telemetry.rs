@@ -41,9 +41,12 @@ fn parse_gpu(line: &str) -> Option<Value> {
     }
     let bus = u32::from_str_radix(p[2].split(':').nth(1)?, 16).ok()?;
     let n = |i: usize| p.get(i)?.parse::<f64>().ok();
+    // HiveOS and the terminal dashboard require a numeric fan field. The
+    // owner requests 0 when NVIDIA reports N/A; do not invent a support flag.
+    let fan = n(4).unwrap_or(0.);
     Some(
         json!({"index":p[0].parse::<usize>().ok()?,"name":p[1],"bus":bus,"pci":p[2],
-        "temp":n(3),"fan":n(4),"power":n(5),"core":n(6),"memory":n(7),"used":n(8),"total":n(9),
+        "temp":n(3),"fan":fan,"power":n(5),"core":n(6),"memory":n(7),"used":n(8),"total":n(9),
         "voltage":n(10),"offset":null}),
     )
 }
@@ -181,10 +184,16 @@ mod tests {
         assert_eq!(rates(&h, 900.), vec![5., 6.25]);
     }
     #[test]
-    fn unavailable_fan_is_not_zero() {
+    fn unavailable_fan_is_reported_as_zero() {
         let r =
             parse_gpu("1, RTX, 00000000:2D:00.0, 70, [N/A], 60, 1700, 7001, 512, 12288").unwrap();
         assert_eq!(r["bus"], 45);
-        assert!(r["fan"].is_null());
+        assert_eq!(r["fan"], 0.0);
+    }
+
+    #[test]
+    fn measured_fan_speed_is_preserved() {
+        let r = parse_gpu("1, RTX, 00000000:2D:00.0, 70, 47, 60, 1700, 7001, 512, 12288").unwrap();
+        assert_eq!(r["fan"], 47.0);
     }
 }

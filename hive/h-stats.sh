@@ -13,7 +13,7 @@ z0_stats() {
           (.bus_numbers|unique|length)==$n and all(.temp[],.fan[];sensor) and
           (now - .timestamp)<60 and .timestamp<=now and
           (.ar|type)=="array" and (.ar|length)==2 and all(.ar[];counter)) |
-        {hs,ar,uptime,temp,fan,bus_numbers,algo:"qpow",ver:$ver,hs_units:"hs"}
+        {hs,ar,uptime,temp,fan:(.fan|map(.//0)),bus_numbers,algo:"qpow",ver:$ver,hs_units:"hs"}
     ' "$file"
 }
 if stats=$(z0_stats); then

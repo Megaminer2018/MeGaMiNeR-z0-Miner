@@ -5,7 +5,7 @@ binary=$PWD/target/release/z0-miner
 sheet=hive/megaminer-z0-flight-sheet.json
 archive="$PWD/dist/$(basename "$(jq -r .items[0].miner_config.install_url "$sheet")")"
 source hive/h-manifest.conf
-[[ $archive == "$PWD/dist/$CUSTOM_NAME-$CUSTOM_VERSION.tar.gz" ]]
+[[ ${archive##*/} == "$CUSTOM_ARCHIVE" ]]
 (cd dist && sha256sum -c "${archive##*/}.sha256")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -97,7 +97,7 @@ fixture() {
 }
 fixture '{"hs":[150000000,140000000],"ar":[23,2]}'
 [[ $khs == 290000 ]]
-jq -e '.hs_units=="hs" and .hs==[150000000,140000000] and .bus_numbers==[35,45] and .temp==[65,72] and .fan==[0,null] and .uptime==10 and .ar==[23,2]' <<< "$stats" >/dev/null
+jq -e '.hs_units=="hs" and .hs==[150000000,140000000] and .bus_numbers==[35,45] and .temp==[65,72] and .fan==[0,0] and .uptime==10 and .ar==[23,2]' <<< "$stats" >/dev/null
 for delta in -61 60; do
     fixture '{"hs":[1,2],"ar":[0,0]}' "$delta"
     [[ $khs == 0 && $stats == null ]]

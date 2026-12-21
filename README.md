@@ -1,69 +1,132 @@
-# MeGaMiNeR-z0-Miner v2.0.0-alpha development build
+# MeGaMiNeR Z0 Miner
 
-CUDA baseline for Z0 mainnet. No developer fee, tuning or clock controls.
-The v1 [DEV02 mainnet test](BASELINE.md) passed. Native HiveOS installation remains unverified.
+## V3.0 Beta
 
-Based on [z0 Network v1.0.0](https://github.com/z0-Network/z0-Miner/tree/f8e739e25091576f234e69983d4efab10f2171db).
-See UPSTREAM.md, LICENSE.upstream and NOTICE for upstream documentation and Apache 2.0 terms.
-MeGaMiNeR adds HiveOS scripts and optional per-device progress counters.
-The CUDA kernels, nonce search and QUIC share protocol are unchanged.
+**Rust-powered. NVIDIA CUDA accelerated. Built for reliable QPoW mining.**
 
-## Build on Linux x86-64
+MeGaMiNeR is a compact GPU miner for the Z0 Network. It combines the upstream
+QPoW engine with a Rust terminal dashboard, per-GPU share accounting and live
+telemetry for hashrate, power, temperature and clocks.
 
-With Rust and Cargo installed, run the following from the repository root.
+## Platform packages
 
-```sh
-CARGO_INCREMENTAL=0 cargo test --release --locked --no-default-features --features cuda
-./package.sh
-(cd dist && sha256sum -c megaminer-z0-2.0.0_alpha.tar.gz.sha256)
-target/release/z0-miner devices
-bash hive/test.sh
-target/release/z0-miner benchmark --engine cuda --duration 5 --warmup 1
-```
+| Platform | Package | Verification |
+|---|---|---|
+| Windows 10/11 x64 | `MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip` | Native Windows CUDA build is run by GitHub Actions. Live GPU mining remains unverified until Windows hardware testing. |
+| Linux x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz` | Built on DEV02 with Rust 1.99.0 and CUDA feature enabled; CUDA mining smoke-tested on two RTX 3060 Laptop GPUs. |
+| HiveOS x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz` | Wrapper, wallet validation, upgrade preservation and statistics fixtures tested. Native HiveOS installation has not been run. |
 
-## HiveOS custom miner
+The public release page will be available at [GitHub Releases](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.0-beta) after its native Linux and Windows package workflows pass.
 
-The links below are for v1.0.1-alpha. The V2 flight sheet targets an unpublished release. Use the local archive for development checks.
+## Features
 
-[Installation archive](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-1.0.1_alpha.tar.gz) · [Flight sheet JSON](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-flight-sheet.json) · [Rollback release](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v1.0.0-alpha)
+- CUDA multi-GPU QPoW mining with automatic pool reconnects.
+- A compact terminal dashboard with live mining events.
+- Separate accepted, rejected and stale share counters, including per-GPU attribution.
+- Per-GPU hashrate, power, efficiency, temperature, clocks and VRAM statistics.
+- Transparent 2% developer mining-time fee on mainnet.
+- HiveOS custom miner wrapper, registered worker-ID support and persistent wallet file support.
+- Rust 1.99.0 release build with upstream license and attribution files retained.
 
-Requires Linux x86-64, glibc 2.34+, NVIDIA driver, NVRTC and builtins,
-Bash, curl, jq, flock and nvidia-smi. Use all visible NVIDIA GPUs in PCI order.
+Fan sensors that return no value are reported as `0%` in the miner and HiveOS
+statistics.
 
-Copy the JSON into Flight Sheets → Import from Clipboard. Select your farm's
-Z0 wallet after import. Keep `%WAL%.%WORKER_NAME%` and `--algorithm Z0`.
-Use a worker name of 1–32 letters, digits, underscores or hyphens.
+## Linux installation
 
-| Method | HiveOS wallet value | Extra arguments |
-| --- | --- | --- |
-| Persistent file | `Z0_PLACEHOLDER` | `--algorithm Z0` |
-| Explicit address | `Z0_PLACEHOLDER` | `--algorithm Z0 --z0-address YOUR_FULL_Z0_ADDRESS` |
-| Direct | Full mainnet address | `--algorithm Z0` |
-| Registered | Official pool worker ID starting with `z0w` | `--algorithm Z0` |
-
-Replace YOUR_FULL_Z0_ADDRESS with the public payout address. Never use a private key.
-For persistent mode run this once in a HiveOS root Bash shell, then paste the address.
+Extract the Linux archive and set the registered Z0 worker ID and rig name:
 
 ```bash
-(set -eu; umask 077; read -rp 'Full Z0 address: ' a; [[ $a =~ ^z01[a-z0-9]+$ ]]; f=$(mktemp /hive-config/.z0-wallet.XXXXXX); printf '%s\n' "$a" > "$f"; mv -fT "$f" /hive-config/z0-wallet.txt)
+export Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig'
+./start-miner.sh
 ```
 
-The wrapper reads /hive-config/z0-wallet.txt on every start in persistent mode.
-Upgrades replace the miner directory and leave that file in place. Keep the
-flight sheet for explicit addresses and worker IDs. An explicit address takes
-precedence over the file. A conflicting real wallet and explicit address block
-startup. A placeholder without a usable wallet source cannot start mining.
-The official pool must confirm the registration and payout status before launch.
-The rollback version requires a real wallet or registered worker ID in HiveOS.
+The script invokes the supported CLI as:
 
-## Release checks
+```bash
+./z0-miner --engine cuda --network main --account "$Z0_ACCOUNT"
+```
 
-Run `bash hive/test.sh` after packaging. It uses a temporary installation and
-simulates invalid payouts, pool outages, directory replacement and GPU ordering.
-For v1.0.1-alpha, DEV02 ran all four methods on two RTX 3060 Laptop GPUs against the official pool.
-The file test redirected /hive-config into a temporary directory on Ubuntu.
-The pool recorded 139 shares across four short runs. The last periodic reports
-showed 37, 31, 33 and 33 accepted shares respectively for direct, registered,
-explicit and persistent modes, with zero rejections. HiveOS receives per-GPU
-H/s, total kH/s, PCI bus numbers and accepted/rejected counters. Stale samples
-expire after 60 seconds. No wallet is included in the archive.
+For direct payout-address configuration, use the supported CLI flags:
+
+```bash
+./z0-miner --engine cuda --network main --address 'z01YOUR_FULL_ADDRESS' --rig my-rig
+```
+
+List the complete options with `./z0-miner --help`. The miner uses the official
+pool's validated QPoW endpoint discovery; do not substitute a SHA256D or
+Scrypt endpoint.
+
+## Windows installation
+
+1. Install a supported NVIDIA display driver. The ZIP includes the NVRTC
+   runtime libraries used by the miner; the driver library is provided by the
+   NVIDIA driver installation.
+2. Extract the Windows x64 ZIP.
+3. Set a registered worker and run the included launcher:
+
+```bat
+set Z0_ACCOUNT=z0wYourRegisteredWorkerId.my-rig
+start-miner.cmd
+```
+
+The launcher runs `z0-miner.exe --engine cuda --network main --account
+"%Z0_ACCOUNT%"`. Windows compilation is verified separately from live Windows
+GPU mining; no Windows GPU runtime result is claimed in this beta.
+
+## HiveOS installation
+
+Use the custom miner `megaminer-z0`. The importable example is
+[`hive/megaminer-z0-flight-sheet.json`](hive/megaminer-z0-flight-sheet.json).
+Its miner URL is:
+
+```text
+https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.0-beta/MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz
+```
+
+The example uses the HiveOS template `%WAL%.%WORKER_NAME%` and extra
+configuration `--algorithm Z0`. The wrapper accepts a registered Z0 Worker ID
+in the wallet field, a full address, `--z0-address z01...`, or the persistent
+`/hive-config/z0-wallet.txt` file. It validates the payout destination through
+the official Z0 pool before mining and preserves the wallet file during an
+upgrade.
+
+To configure the persistent wallet on HiveOS:
+
+```bash
+printf '%s\n' 'z01YOUR_FULL_Z0_ADDRESS' | sudo tee /hive-config/z0-wallet.txt >/dev/null
+```
+
+## Clock profile and measured results
+
+The following is a **measured DEV02 smoke-test configuration**, not a universal
+recommendation: two RTX 3060 Laptop GPUs, locked core 1800 MHz and memory
+810 MHz. During a 299-second run the final sample showed 158.54 and
+150.16 MH/s, 46.56 and 46.79 W, and 62.00 and 80.28 C. Combined sample values
+were about 308.70 MH/s, 93.35 W and 3.31 MH/s/W. The run accepted 66 shares,
+rejected none, recorded no stale or unattributed shares, and reported fan
+values `[0,0]`. These short-run values do not predict other GPUs or longer-term
+results.
+
+Other suggested overclock or power-limit profiles are **untested** and are not
+included as product defaults. The miner does not change GPU clocks, voltage or
+power limits.
+
+## Troubleshooting
+
+- **No NVIDIA GPU found:** confirm that the vendor driver is installed and the
+  device appears in `nvidia-smi`.
+- **CUDA runtime library missing:** install the NVIDIA CUDA runtime/NVRTC
+  libraries for the toolkit version used by the build.
+- **Pool connection fails:** check the network connection and registered Z0
+  worker ID or full payout address.
+- **Shares rejected:** verify GPU stability and pool configuration.
+
+## Release details
+
+- Version: `3.0.0-beta`
+- Algorithm: QPoW
+- Network: Z0
+- Windows live GPU mining: unverified
+- Publication: V3.0 Beta public release requested; package workflow must pass first
+
+**MeGaMiNeR — Performance through precision.**

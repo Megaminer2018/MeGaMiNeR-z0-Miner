@@ -128,12 +128,36 @@ async fn replaced_job(reconnect: bool, replacements: Vec<PoolMessage>, forward_o
         }
         expected.push(PoolMessage::Share { job_id: new_id, nonce: hex::encode(nonce) });
         let mut received = Vec::new();
-        for share in &expected {
+        for (index, share) in expected.iter().enumerate() {
             let actual = proto::read_message(&mut recv).await.unwrap();
             let matches = actual == *share;
             received.push(actual);
             if !matches {
                 break;
+            }
+            // The z0-pool/1 verdict names only the job, not the submitted
+            // nonce. Shares for one job are deliberately serialized so the
+            // originating GPU remains identifiable. Release the next same-job
+            // share only after the pool acknowledges this one.
+            let share_job = match share {
+                PoolMessage::Share { job_id, .. } => *job_id,
+                _ => unreachable!("expected share fixture"),
+            };
+            let next_same_job = expected.get(index + 1).is_some_and(|next| {
+                matches!(next, PoolMessage::Share { job_id, .. } if *job_id == share_job)
+            });
+            if next_same_job {
+                proto::write_message(
+                    &mut send,
+                    &PoolMessage::ShareAck {
+                        job_id: share_job,
+                        accepted: true,
+                        reason: None,
+                        found: vec![],
+                    },
+                )
+                .await
+                .unwrap();
             }
         }
         let sent = stats.shares_sent.load(Ordering::Relaxed);

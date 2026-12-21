@@ -229,7 +229,9 @@ Preserve /hive-config/z0-wallet.txt during miner upgrades.
 
 Correct fan speed reporting in the HiveOS graphical interface.
 
-Distinguish unsupported fan telemetry from actual fan failures.
+When fan telemetry is unavailable (`N/A`), report 0% in dashboard and HiveOS
+statistics. Preserve measured fan values when available. No extra support flag
+is required.
 
 Verify GPU identification, hashrate units, accepted shares, rejected shares and miner uptime.
 
@@ -333,7 +335,13 @@ Mining events: Immediate.
 
 Make display refresh intervals configurable.
 
-Do not introduce CUDA algorithm optimization, automatic GPU tuning, voltage adjustments or clock changes during this release.
+Do not introduce CUDA algorithm optimization, automatic GPU tuning, or runtime
+voltage/clock changes in the miner. For future DEV02 GPU test runs, apply the
+owner's explicit test profile externally before startup: core 1800 MHz, minimum
+core 210 MHz, maximum core 2100 MHz, memory 810 MHz. Verify the field mapping
+against the laptop GPU/driver and do not change settings during a test. The
+profile arrived after the current acceptance run began, so that completed run
+used its original unchanged settings.
 
 ## 14. Hardware Compatibility
 

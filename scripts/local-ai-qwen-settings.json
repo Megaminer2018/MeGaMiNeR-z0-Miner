@@ -1,0 +1,17 @@
+{
+  "tools": { "approvalMode": "auto" },
+  "permissions": {
+    "allow": [
+      "glob", "list_directory", "grep_search", "read_file", "write_file", "edit",
+      "run_shell_command(cargo +1.99.0 check --locked --offline)",
+      "run_shell_command(cargo +1.99.0 build --locked --offline --release --workspace)",
+      "run_shell_command(cargo +1.99.0 test --locked --offline --release --workspace --all-targets)",
+      "run_shell_command(cargo +1.99.0 fmt --all -- --check)",
+      "run_shell_command(cargo +1.99.0 clippy --locked --offline --workspace --all-targets -- -D warnings)",
+      "run_shell_command(cargo test --offline)",
+      "run_shell_command(cargo +1.99.0 test --offline)"
+    ],
+    "deny": ["web_fetch", "task", "run_shell_command(sudo *)", "run_shell_command(curl *)", "run_shell_command(wget *)"]
+  },
+  "telemetry": { "enabled": false }
+}

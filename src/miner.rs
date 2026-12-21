@@ -241,7 +241,7 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
     let dev=workers.fee.dev;
     monitor::connected(dev);
     log::info!("CONNECTED {} via QUIC/UDP", if dev {"developer"}else{"user"});
-    let mut pending=std::collections::VecDeque::new();
+    let mut pending=SharePipeline::default();
     let mut deadline=tokio::time::Instant::now();
     let opened=std::time::Instant::now();
     let shared = workers.shared.clone();
@@ -282,7 +282,11 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                     None => log::warn!("ignoring malformed job {}", j.job_id),
                 },
                 PoolMessage::ShareAck { job_id, accepted, reason, found } => {
-                    let receipt=take_receipt(&mut pending,job_id);
+                    let (receipt, next)=pending.ack(job_id);
+                    let Some(receipt)=receipt else {
+                        log::warn!("ignoring unmatched or duplicate share acknowledgement for job #{job_id}");
+                        continue;
+                    };
                     monitor::ack(dev,job_id,receipt,accepted,reason.as_deref().unwrap_or(""));
                     if accepted {
                         stats.shares_accepted.fetch_add(1, Ordering::Relaxed);
@@ -301,6 +305,10 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                             log::info!("share was a z0 block ({f})");
                         }
                     }
+                    if let Some(share)=next {
+                        stats.shares_sent.fetch_add(1, Ordering::Relaxed);
+                        proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                    }
                 }
                 other => anyhow::bail!("unexpected message from pool: {other:?}"),
             },
@@ -311,9 +319,10 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                     continue;
                 }
                 anyhow::ensure!(pending.len()<4096,"pool stopped acknowledging shares");
-                pending.push_back((share.job.job_id,share.device,std::time::Instant::now()));
-                stats.shares_sent.fetch_add(1, Ordering::Relaxed);
-                proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                if let Some(share)=pending.enqueue(share) {
+                    stats.shares_sent.fetch_add(1, Ordering::Relaxed);
+                    proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                }
             }
         }
     }
@@ -337,25 +346,46 @@ impl MinerStats {
     }
 }
 
-// No nonce is returned in a verdict. Avoid guessing GPU or response latency
-// when simultaneous submissions on a single job cannot be disambiguated.
-type Receipt = (u64,Option<usize>,std::time::Instant);
-fn take_receipt(pending:&mut std::collections::VecDeque<Receipt>,id:u64)->Option<(Option<usize>,std::time::Instant)>{
-    let index=pending.iter().position(|p|p.0==id)?;
-    let (_,gpu,time)=pending.remove(index)?;
-    let mut ambiguous=false;
-    for other in pending.iter_mut().filter(|p|p.0==id){
-        if other.1!=gpu{other.1=None;} ambiguous=true;
+// The pool verdict contains a job ID but no nonce/request ID. Keep at most one
+// share in flight per job so the originating GPU is unambiguous even when
+// results from multiple devices arrive concurrently. Other jobs can remain in
+// flight independently because their acknowledgements include their job IDs.
+type Receipt = (Option<usize>,std::time::Instant);
+#[derive(Default)]
+struct SharePipeline {
+    in_flight: HashMap<u64, Receipt>,
+    queued: HashMap<u64, std::collections::VecDeque<Share>>,
+}
+impl SharePipeline {
+    fn len(&self) -> usize { self.in_flight.len()+self.queued.values().map(|q|q.len()).sum::<usize>() }
+    fn enqueue(&mut self, share: Share) -> Option<Share> {
+        let id=share.job.job_id;
+        if self.in_flight.contains_key(&id) {
+            self.queued.entry(id).or_default().push_back(share);
+            None
+        } else {
+            self.in_flight.insert(id,(share.device,std::time::Instant::now()));
+            Some(share)
+        }
     }
-    if ambiguous {None} else {Some((gpu,time))}
+    fn ack(&mut self, id:u64) -> (Option<Receipt>,Option<Share>) {
+        let receipt=self.in_flight.remove(&id);
+        let next=if receipt.is_some() {
+            self.queued.get_mut(&id).and_then(|q| {
+                while let Some(share)=q.pop_front() {
+                    // A queued search may have completed after its job was
+                    // invalidated. Preserve the existing stale-job guard.
+                    if share.job.valid.load(Ordering::SeqCst) { return Some(share); }
+                }
+                None
+            })
+        } else { None };
+        if let Some(ref share)=next { self.in_flight.insert(id,(share.device,std::time::Instant::now())); }
+        if self.queued.get(&id).is_some_and(|q|q.is_empty()) { self.queued.remove(&id); }
+        (receipt,next)
+    }
 }
 
-#[test]
-fn overlapping_jobs_do_not_guess_gpu(){
-    let now=std::time::Instant::now();
-    let mut q=std::collections::VecDeque::from([(3,Some(0),now),(4,Some(1),now),(3,Some(1),now)]);
-    assert_eq!(take_receipt(&mut q,4),Some((Some(1),now)));
-    assert!(take_receipt(&mut q,3).is_none());
-    assert!(take_receipt(&mut q,3).unwrap().0.is_none());
-    assert_eq!(take_receipt(&mut q,42),None);
-}
+#[cfg(test)]
+#[path = "miner/pipeline_tests.rs"]
+mod pipeline_tests;
