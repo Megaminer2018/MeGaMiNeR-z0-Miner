@@ -12,7 +12,7 @@ archive is `megaminer-z0-3.0.1_beta.tar.gz`; it contains exactly the
 
 The HiveOS flight sheet uses this URL:
 
-`https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta/megaminer-z0-3.0.1_beta.tar.gz`
+`https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta-hiveos-test/megaminer-z0-3.0.1_beta.tar.gz`
 
 ## Compatibility and validation
 
@@ -23,7 +23,9 @@ The HiveOS flight sheet uses this URL:
 - HiveOS archive-name parsing, extracted directory, manifest identity, launcher
   executable permissions, and statistics scripts are covered by automated
   package tests.
-- Publication is held pending live HiveOS installation and share verification.
+- The test package is published separately under `v3.0.1-beta-hiveos-test`;
+  final V3.0.1 publication is held pending live HiveOS installation and share
+  verification.
 - Native B450-01 installation and XMRig coexistence are not performed by this
   development session; the rig is a production miner.
 

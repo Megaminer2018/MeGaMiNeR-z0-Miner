@@ -16,7 +16,7 @@ telemetry for hashrate, power, temperature and clocks.
 | Linux x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz` | Rust 1.99.0 CUDA package build pending. |
 | HiveOS x86-64 | `megaminer-z0-3.0.1_beta.tar.gz` | HiveOS CI package build pending; naming contract has a local fixture regression test. |
 
-The corrective package is being prepared for [V3.0.1 Beta](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.1-beta). That release URL will become active after CI packaging and live HiveOS installation validation.
+The corrected HiveOS archive will be available from the public test-only prerelease at [v3.0.1-beta-hiveos-test](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.1-beta-hiveos-test) after Linux/HiveOS CI passes. The final V3.0.1 Beta release remains held for live HiveOS validation.
 
 ## Features
 
@@ -80,11 +80,11 @@ Use the custom miner `megaminer-z0`. The importable example is
 The HiveOS installer parses the final hyphen-delimited filename component as
 the version and requires the extracted top directory to match the custom miner
 name. V3.0.1 therefore uses `megaminer-z0-3.0.1_beta.tar.gz`, containing the
-single `megaminer-z0/` directory. The flight sheet miner URL, once V3.0.1
-is published, is:
+single `megaminer-z0/` directory. The flight sheet miner URL is the public
+test-only package URL:
 
 ```text
-https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta/megaminer-z0-3.0.1_beta.tar.gz
+https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta-hiveos-test/megaminer-z0-3.0.1_beta.tar.gz
 ```
 
 The example uses the HiveOS template `%WAL%.%WORKER_NAME%` and extra

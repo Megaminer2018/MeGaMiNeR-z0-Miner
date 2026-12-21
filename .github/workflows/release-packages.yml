@@ -56,6 +56,36 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  hiveos-test-asset:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development/v3-beta'
+    needs: [linux-hiveos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3.0.1-beta-linux-and-hiveos
+          path: dist
+      - name: Publish HiveOS test package only
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.0.1-beta-hiveos-test
+          target_commitish: ${{ github.sha }}
+          name: MeGaMiNeR Z0 Miner 3.0.1 Beta — HiveOS test package
+          body: >-
+            Public HiveOS installation test package. This is a test-only
+            prerelease, not the final V3.0.1 Beta release. Test installation
+            and live mining validation are still required before production
+            release publication.
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/megaminer-z0-3.0.1_beta.tar.gz
+            dist/megaminer-z0-3.0.1_beta.tar.gz.sha256
+
   windows-x64:
     runs-on: windows-2022
     steps:
