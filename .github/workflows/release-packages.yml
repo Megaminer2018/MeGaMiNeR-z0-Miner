@@ -171,6 +171,10 @@ jobs:
           sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz.sha256
           sha256sum -c megaminer-z0-3.0.1_beta.tar.gz.sha256
           sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.1-beta-windows-x64.zip.sha256
+      - name: Align release tag with package commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v3.0.1-beta" -f sha="$GITHUB_SHA" -F force=true
       - name: Publish V3.0.1 Beta production release
         uses: softprops/action-gh-release@v2
         with:
