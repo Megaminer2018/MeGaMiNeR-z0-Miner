@@ -139,6 +139,7 @@ struct Ui {
     color: u8,
     confirm: Option<char>,
     gpu: usize,
+    samples: VecDeque<(u64, f64, f64)>,
 }
 impl Ui {
     fn color(&self, c: u32) -> Color {
@@ -154,7 +155,24 @@ impl Ui {
     }
     fn receive(&mut self, msg: Message) {
         match msg {
-            Message::Stats(v) => self.v = v,
+            Message::Stats(v) => {
+                let uptime = v["uptime"].as_u64().unwrap_or(0);
+                let total = sum(&v["hs"]).unwrap_or(0.);
+                let power = total_power(&v).unwrap_or(0.);
+                if self.samples.back().map_or(true, |s| s.0 != uptime) {
+                    self.samples.push_back((uptime, total, power));
+                    while self.samples.len() > 360 {
+                        self.samples.pop_front();
+                    }
+                }
+                let count = v["hs"].as_array().map_or(0, Vec::len);
+                if count > 0 {
+                    self.gpu = self.gpu.min(count - 1);
+                } else {
+                    self.gpu = 0;
+                }
+                self.v = v;
+            }
             Message::Event(t, s) => {
                 if self.history.len() >= 512 {
                     self.history.pop_front();
@@ -169,6 +187,15 @@ impl Ui {
     fn header(&self, width: usize, height: usize) -> Vec<Row> {
         let v = &self.v;
         let s = |c, x| self.span(c, x);
+        if self.page == 'd' {
+            return self.extended_gpu(width);
+        }
+        if self.page == 'i' {
+            return self.system_info(width);
+        }
+        if self.page == 'g' {
+            return self.graphs(width);
+        }
         let hs = sum(&v["hs"]);
         let w = total_power(v);
         let a = &v["ar"];
@@ -292,9 +319,9 @@ impl Ui {
         }
         if self.page == 'h' {
             for line in [
-                " S  GPU details    P  pool     L  expanded log    H  help",
+                " D  extended GPU   G  graphs   I  system   E export report",
                 " C  color mode     Space  pause/resume log     End  live",
-                " ↑↓ / PgUp PgDn  history     ←→  GPU selection",
+                " ↑↓ / PgUp PgDn  history     ←→  select GPU in D view",
                 " R  restart    Q  quit    Y  confirm    Esc  cancel",
                 " Rates in MH/s   * incomplete window   Timestamps UTC",
             ] {
@@ -305,26 +332,19 @@ impl Ui {
         if self.page == 'p' {
             return rows;
         }
-        let wide = width >= 105;
-        let name_len = if wide { 24 } else { 13 };
-        let mut labels = format!(
-            " {:3} {:name_len$} {:>8} {:>8} {:>7} {:>6} {:>5} {:>5}",
-            "GPU", "Model", "MH/s", "Avg 1m", "W", "MH/W", "Fan%", "°C"
+        let name_len = if width >= 80 { 28 } else { 14 };
+        let labels = format!(
+            " {:3} {:name_len$} {:>9} {:>8} {:>7} {:>5}",
+            "GPU", "Model", "MH/s", "Power W", "MH/W", "°C"
         );
-        if wide {
-            labels.push_str("   Core   Mem    VRAM MiB")
-        }
         rows.push(Line::from(s(
             CY,
             format!("─ DEVICES {}", "─".repeat(width.saturating_sub(10))),
         )));
         rows.push(Line::from(s(CY, labels)).bold());
         let count = v["hs"].as_array().map_or(0, Vec::len);
-        let first = self.gpu.min(count.saturating_sub(1));
-        for i in first..count {
-            if i > first
-                && rows.len() + if self.page == 's' { 4 } else { 1 } > height.saturating_sub(6)
-            {
+        for i in 0..count {
+            if i > 0 && rows.len() + 1 > height.saturating_sub(6) {
                 break;
             }
             let g = &v["gpus"][i];
@@ -334,25 +354,14 @@ impl Ui {
                 .replace("NVIDIA ", "")
                 .replace("GeForce ", "");
             let t = g["temp"].as_f64().unwrap_or_default();
-            let whole = |field: &str| {
-                g[field]
-                    .as_f64()
-                    .map(|n| format!("{n:.0}"))
-                    .unwrap_or_else(|| "N/A".into())
-            };
-            let mut cells = vec![
+            let cells = vec![
                 s(
                     WHITE,
                     format!(" {:3} {:name_len$.name_len$}", show(&g["index"]), name),
                 ),
-                s(
-                    CY,
-                    format!(" {:>8} {:>8}", rate(h), rate(v["averages"][0][i].as_f64())),
-                )
-                .bold(),
-                s(W, format!(" {:>7}", number(p))),
+                s(CY, format!(" {:>9}", rate(h))).bold(),
+                s(W, format!(" {:>8}", number(p))),
                 s(EFF, format!(" {:>6}", efficiency(h, p))),
-                s(0x00bfff, format!(" {:>5}", whole("fan"))),
                 s(
                     if t >= 90. {
                         ERR
@@ -364,48 +373,226 @@ impl Ui {
                     format!(" {:>5}", number(g["temp"].as_f64())),
                 ),
             ];
-            if wide {
-                cells.push(s(
-                    WHITE,
-                    format!(
-                        " {:>6} {:>5}  {}/{}",
-                        whole("core"),
-                        whole("memory"),
-                        whole("used"),
-                        whole("total")
-                    ),
-                ))
-            }
             rows.push(Line::from(cells));
-            if self.page == 's' {
-                let ar = &v["gpu_ar"][i];
-                rows.push(Line::from(s(
-                    WHITE,
-                    format!(
-                        " PCI {}  Core {} MHz  Offset {}  {} mV  Mem {} MHz",
-                        show(&g["pci"]),
-                        whole("core"),
-                        show(&g["offset"]),
-                        show(&g["voltage"]),
-                        whole("memory")
-                    ),
-                )));
-                rows.push(Line::from(s(
-                    WHITE,
-                    format!(
-                        " VRAM {}/{} MiB   A/R/S {}/{}/{}   HW errors {}",
-                        whole("used"),
-                        whole("total"),
-                        show(&ar[0]),
-                        show(&ar[1]),
-                        show(&ar[2]),
-                        show(&ar[3])
-                    ),
-                )));
-                rows.push(Line::from(s(JOB, averages(Some(i)))));
-            }
         }
+        rows.push(Line::from(s(
+            CY,
+            " D Extended GPU Info | G Graphs | I System Info | E Export | C Colors | H Help".into(),
+        )));
         rows
+    }
+
+    fn extended_gpu(&self, width: usize) -> Vec<Row> {
+        let v = &self.v;
+        let count = v["hs"].as_array().map_or(0, Vec::len);
+        if count == 0 {
+            return vec![Line::from("No GPU telemetry available")];
+        }
+        let i = self.gpu.min(count - 1);
+        let g = &v["gpus"][i];
+        let ar = &v["gpu_ar"][i];
+        let whole = |key: &str| {
+            g[key]
+                .as_f64()
+                .map(|n| format!("{n:.0}"))
+                .unwrap_or_else(|| "N/A".into())
+        };
+        let row = |s: String| Line::from(self.span(WHITE, s));
+        let mut rows = vec![
+            Line::from(
+                self.span(
+                    CY,
+                    format!(
+                        " GPU {} — {}  | Device {} of {}",
+                        show(&g["index"]),
+                        show(&g["name"]),
+                        i + 1,
+                        count
+                    ),
+                )
+                .bold(),
+            ),
+            Line::from(self.span(JOB, " HARDWARE".into()).bold()),
+            row(format!(
+                " Architecture N/A     Memory {} MiB     Manufacturer N/A",
+                whole("total")
+            )),
+            row(" CUDA cores N/A*      Tensor cores N/A*   SM count N/A*".into()),
+            row(" Compute capability N/A*     VBIOS N/A     Memory bus N/A*".into()),
+            row(format!(" PCIe {}     PCIe retries N/A", show(&g["pci"]))),
+            Line::from(self.span(JOB, " CLOCKS & OC SETTINGS".into()).bold()),
+            row(format!(
+                " Actual core {} MHz   Actual memory {} MHz   Core offset {} MHz",
+                whole("core"),
+                whole("memory"),
+                show(&g["offset"])
+            )),
+            row(format!(
+                " Core voltage {} mV   Power limit N/A   Fan setting N/A",
+                show(&g["voltage"])
+            )),
+            Line::from(self.span(JOB, " LIVE TELEMETRY".into()).bold()),
+            row(format!(
+                " Hashrate {} MH/s   Power {} W   Efficiency {} MH/W",
+                rate(v["hs"][i].as_f64()),
+                number(g["power"].as_f64()),
+                efficiency(v["hs"][i].as_f64(), g["power"].as_f64())
+            )),
+            row(format!(
+                " Temperature {}°C   Fan {}%   Utilization N/A   VRAM {}/{} MiB",
+                number(g["temp"].as_f64()),
+                whole("fan"),
+                whole("used"),
+                whole("total")
+            )),
+            Line::from(self.span(JOB, " PERFORMANCE & HEALTH".into()).bold()),
+            row(format!(
+                " Shares A/R/S {}/{}/{}   Hardware errors {}",
+                show(&ar[0]),
+                show(&ar[1]),
+                show(&ar[2]),
+                show(&ar[3])
+            )),
+            {
+                let target_core = env::var("Z0_EXPECT_CORE_CLOCK")
+                    .ok()
+                    .and_then(|x| x.parse::<f64>().ok());
+                let target_mem = env::var("Z0_EXPECT_MEMORY_CLOCK")
+                    .ok()
+                    .and_then(|x| x.parse::<f64>().ok());
+                let mismatch = target_core
+                    .zip(g["core"].as_f64())
+                    .is_some_and(|(a, b)| (a - b).abs() > 15.)
+                    || target_mem
+                        .zip(g["memory"].as_f64())
+                        .is_some_and(|(a, b)| (a - b).abs() > 15.);
+                let oc = if target_core.is_some() || target_mem.is_some() {
+                    if mismatch {
+                        "Mismatch"
+                    } else {
+                        "Matches configured target"
+                    }
+                } else {
+                    "Not evaluated (no expected clock configured)"
+                };
+                row(format!(
+                    " Effective hashrate N/A   Thermal/power throttling N/A   OC mismatch {oc}"
+                ))
+            },
+            Line::from(self.span(
+                CY,
+                format!(
+                    " ← Previous GPU | → Next GPU | D / Esc Return{}",
+                    if width < 60 {
+                        ""
+                    } else {
+                        "   (selection wraps)"
+                    }
+                ),
+            )),
+        ];
+        rows.truncate(usize::MAX);
+        rows
+    }
+
+    fn graphs(&self, width: usize) -> Vec<Row> {
+        let mut out = vec![Line::from(
+            self.span(CY, " PERFORMANCE HISTORY  (last 6 minutes)".into())
+                .bold(),
+        )];
+        let samples: Vec<_> = self.samples.iter().collect();
+        let start = samples
+            .len()
+            .saturating_sub(width.saturating_sub(20).max(1));
+        let slice = &samples[start..];
+        let max = slice.iter().map(|s| s.1).fold(1f64, f64::max);
+        out.push(Line::from(
+            self.span(0xffff00, format!(" Hashrate MH/s  max {:.1}", max / 1e6)),
+        ));
+        out.push(Line::from(
+            self.span(
+                CY,
+                slice
+                    .iter()
+                    .map(|s| {
+                        let n = (s.1 / max * 8.).round() as usize;
+                        "▁▂▃▄▅▆▇█".chars().nth(n.min(7)).unwrap_or('▁')
+                    })
+                    .collect::<String>(),
+            ),
+        ));
+        out.push(Line::from(self.span(W, " GPU power W".into())));
+        let pmax = slice.iter().map(|s| s.2).fold(1f64, f64::max);
+        out.push(Line::from(
+            self.span(
+                W,
+                slice
+                    .iter()
+                    .map(|s| {
+                        let n = (s.2 / pmax * 8.).round() as usize;
+                        "▁▂▃▄▅▆▇█".chars().nth(n.min(7)).unwrap_or('▁')
+                    })
+                    .collect::<String>(),
+            ),
+        ));
+        out.push(Line::from(self.span(
+            TIME,
+            format!(
+                " {} samples; history bounded to 360 one-second points",
+                samples.len()
+            ),
+        )));
+        out
+    }
+
+    fn system_info(&self, _width: usize) -> Vec<Row> {
+        let v = &self.v;
+        let power = total_power(v);
+        let hours = v["uptime"].as_f64().unwrap_or(0.) / 3600.;
+        let kwh = power.map(|w| w * hours / 1000.);
+        let cost = env::var("Z0_ELECTRICITY_COST_PER_KWH")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|x| x.is_finite() && *x >= 0.);
+        vec![
+            Line::from(self.span(CY, " SYSTEM INFORMATION".into()).bold()),
+            Line::from(format!(
+                " Rig {}   Worker {}   Algorithm QPoW   Engine {}",
+                show(&v["rig"]),
+                show(&v["worker"]),
+                show(&v["engine"])
+            )),
+            Line::from(format!(
+                " Miner uptime {}   GPUs {}   Pool {}   Connection {}",
+                age(&v["uptime"]),
+                v["hs"].as_array().map_or(0, Vec::len),
+                show(&v["pool"]),
+                if v["connected"] == true {
+                    "online"
+                } else {
+                    "offline"
+                }
+            )),
+            Line::from(format!(
+                " Estimated GPU energy at current draw {} kWh",
+                kwh.map(|x| format!("{x:.4}"))
+                    .unwrap_or_else(|| "N/A".into())
+            )),
+            Line::from(format!(
+                " Electricity cost {}",
+                cost.zip(kwh)
+                    .map(|(c, k)| format!("{:.4} (Z0_ELECTRICITY_COST_PER_KWH={c})", k * c))
+                    .unwrap_or_else(|| {
+                        "not configured or telemetry unavailable (set Z0_ELECTRICITY_COST_PER_KWH)"
+                            .into()
+                    })
+            )),
+            Line::from(self.span(
+                TIME,
+                " Estimate uses current GPU watts × miner uptime; excludes system overhead.".into(),
+            )),
+            Line::from(self.span(CY, " E export report | Esc return".into())),
+        ]
     }
 
     fn render(&self, f: &mut Frame) {
@@ -468,14 +655,17 @@ impl Ui {
                 self.offset = 0;
                 self.paused = false
             }
-            KeyCode::Left => self.gpu = self.gpu.saturating_sub(1),
-            KeyCode::Right => {
-                self.gpu = (self.gpu + 1).min(
-                    self.v["hs"]
-                        .as_array()
-                        .map_or(0, Vec::len)
-                        .saturating_sub(1),
-                )
+            KeyCode::Left if self.page == 'd' => {
+                let n = self.v["hs"].as_array().map_or(0, Vec::len);
+                if n > 0 {
+                    self.gpu = (self.gpu + n - 1) % n;
+                }
+            }
+            KeyCode::Right if self.page == 'd' => {
+                let n = self.v["hs"].as_array().map_or(0, Vec::len);
+                if n > 0 {
+                    self.gpu = (self.gpu + 1) % n;
+                }
             }
             _ => match c {
                 'q' | 'r' => self.confirm = Some(c),
@@ -486,11 +676,38 @@ impl Ui {
                         self.offset = 0
                     }
                 }
-                's' | 'p' | 'h' | 'l' => self.page = if self.page == c { '\0' } else { c },
+                's' | 'p' | 'h' | 'l' | 'd' | 'g' | 'i' => {
+                    self.page = if self.page == c { '\0' } else { c }
+                }
+                'e' => {
+                    self.export_report();
+                }
                 _ => self.page = '\0',
             },
         }
         None
+    }
+
+    fn export_report(&mut self) {
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let path = format!("megaminer-diagnostic-{stamp}.json");
+        let report = serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"exported_unix":stamp,"stats":self.v,"history":self.samples.iter().map(|(t,h,p)|serde_json::json!({"uptime_secs":t,"hashrate_hs":h,"gpu_power_w":p})).collect::<Vec<_>>()});
+        match std::fs::write(
+            &path,
+            serde_json::to_vec_pretty(&report).unwrap_or_default(),
+        ) {
+            Ok(()) => self.receive(Message::Event(
+                "EXPORT".into(),
+                format!("Diagnostic report written to {path}"),
+            )),
+            Err(e) => self.receive(Message::Event(
+                "ERROR".into(),
+                format!("Diagnostic export failed: {e}"),
+            )),
+        }
     }
 }
 struct Restore;
@@ -612,5 +829,47 @@ mod tests {
         assert_eq!(ui.key(KeyCode::Char('n')), None);
         ui.key(KeyCode::Char('Q'));
         assert_eq!(ui.key(KeyCode::Char('Y')), Some('q'));
+    }
+
+    fn two_gpus() -> V {
+        serde_json::json!({"uptime":12,"hs":[10_000_000,20_000_000],"gpus":[{"index":0,"name":"GPU A","power":10.0},{"index":1,"name":"GPU B","power":20.0}]})
+    }
+
+    #[test]
+    fn gpu_navigation_wraps_and_stats_refresh_preserves_selection() {
+        let mut ui = Ui::default();
+        ui.receive(Message::Stats(two_gpus()));
+        ui.page = 'd';
+        ui.key(KeyCode::Left);
+        assert_eq!(ui.gpu, 1);
+        assert!(ui
+            .extended_gpu(100)
+            .iter()
+            .any(|r| r.to_string().contains("Device 2 of 2")));
+        ui.receive(Message::Stats(two_gpus()));
+        assert_eq!(ui.gpu, 1);
+        ui.key(KeyCode::Right);
+        assert_eq!(ui.gpu, 0);
+    }
+
+    #[test]
+    fn history_is_bounded_and_dashboard_pages_render() {
+        let mut ui = Ui::default();
+        for n in 0..500 {
+            ui.receive(Message::Stats(
+                serde_json::json!({"uptime":n,"hs":[10_000_000],"gpus":[{"power":5.0}]}),
+            ));
+        }
+        assert_eq!(ui.samples.len(), 360);
+        for page in ['\0', 'd', 'g', 'i', 'p', 'h', 'l'] {
+            ui.page = page;
+            let mut term = Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+            term.draw(|f| ui.render(f)).unwrap();
+        }
+        ui.page = 'i';
+        assert!(ui
+            .system_info(100)
+            .iter()
+            .any(|r| r.to_string().contains("Estimated GPU energy")));
     }
 }

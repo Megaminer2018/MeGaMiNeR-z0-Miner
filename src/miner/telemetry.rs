@@ -115,6 +115,7 @@ pub fn start(stats: Arc<super::MinerStats>, devices: Vec<usize>) {
         let mut hs = vec![0.; n];
         let mut averages = vec![hs.clone(); 4];
         let mut next = started;
+        let mut next_hardware = started;
         let mut sample = started;
         let mut failed = false;
         loop {
@@ -133,8 +134,11 @@ pub fn start(stats: Arc<super::MinerStats>, devices: Vec<usize>) {
                     hs = rates(&h, end - h[h.len() - 2].0);
                 }
                 averages = WINDOWS.iter().map(|w| rates(&h, *w as f64)).collect();
-                gpus = sensors(&devices);
                 sample += Duration::from_secs(period);
+            }
+            if next_hardware <= Instant::now() {
+                gpus = sensors(&devices);
+                next_hardware = Instant::now() + Duration::from_secs(30);
             }
             let mut data = super::monitor::snapshot();
             let field = |k: &str| gpus.iter().map(|r| r[k].clone()).collect::<Vec<_>>();
