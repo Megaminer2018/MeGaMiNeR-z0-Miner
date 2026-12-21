@@ -6,6 +6,7 @@ sheet=hive/megaminer-z0-flight-sheet.json
 archive="$PWD/dist/$(basename "$(jq -r .items[0].miner_config.install_url "$sheet")")"
 source hive/h-manifest.conf
 [[ ${archive##*/} == "$CUSTOM_ARCHIVE" ]]
+(bash hive/test-package-contract.sh "$archive")
 (cd dist && sha256sum -c "${archive##*/}.sha256")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -17,7 +18,7 @@ mkdir "$work/hive-config"
 file="$work/hive-config/z0-wallet.txt"
 install_fixture() {
     tar -xzf "$archive" -C "$work"
-    cd "$work/megaminer-z0"
+    cd "$work/$CUSTOM_NAME"
     source ./h-manifest.conf
     sha256sum -c z0-miner.sha256
     cmp z0-miner "$binary"
@@ -73,7 +74,7 @@ blocked
 printf 'z01fixture\r\n' > "$file"
 good
 cd "$work"
-mv megaminer-z0 old
+mv "$CUSTOM_NAME" old
 install_fixture
 configure Z0_PLACEHOLDER
 good

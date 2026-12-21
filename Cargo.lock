@@ -3716,7 +3716,7 @@ dependencies = [
 
 [[package]]
 name = "z0-miner"
-version = "3.0.0-beta"
+version = "3.0.1-beta"
 dependencies = [
  "anyhow",
  "clap",

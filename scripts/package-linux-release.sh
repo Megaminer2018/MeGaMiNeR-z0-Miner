@@ -11,6 +11,10 @@ mkdir -p "$output"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "z0-miner"))')
+source "$root/hive/h-manifest.conf"
+hive_version=${version//-/_}
+[[ $CUSTOM_VERSION == "$hive_version" ]] || { echo "Hive manifest version $CUSTOM_VERSION does not match $version" >&2; exit 4; }
+[[ $CUSTOM_ARCHIVE == "$CUSTOM_NAME-$CUSTOM_VERSION.tar.gz" ]] || { echo "Hive archive must be named $CUSTOM_NAME-$CUSTOM_VERSION.tar.gz" >&2; exit 4; }
 copy_licenses() {
   local dest=$1
   mkdir -p "$dest/quantus"
@@ -38,7 +42,7 @@ copy_nvrtc "$linux"
 tar --sort=name --owner=0 --group=0 --numeric-owner -C "$work" -czf "$output/MeGaMiNeR-Z0-Miner-v$version-linux-x86_64.tar.gz" "$(basename "$linux")"
 (cd "$output" && sha256sum "MeGaMiNeR-Z0-Miner-v$version-linux-x86_64.tar.gz" > "MeGaMiNeR-Z0-Miner-v$version-linux-x86_64.tar.gz.sha256")
 
-hive="$work/megaminer-z0"
+hive="$work/$CUSTOM_NAME"
 mkdir -p "$hive"
 install -m 0755 "$binary" "$hive/z0-miner"
 install -m 0755 "$root/hive/h-run.sh" "$root/hive/h-config.sh" "$root/hive/h-stats.sh" "$hive/"
@@ -46,6 +50,6 @@ install -m 0644 "$root/hive/h-manifest.conf" "$root/hive/megaminer-z0-flight-she
 copy_licenses "$hive"
 copy_nvrtc "$hive"
 (cd "$hive" && sha256sum z0-miner > z0-miner.sha256 && sha256sum lib/libnvrtc.so* lib/libnvrtc-builtins.so* > runtime-libraries.sha256)
-tar --sort=name --owner=0 --group=0 --numeric-owner -C "$work" -czf "$output/MeGaMiNeR-Z0-Miner-v$version-hiveos.tar.gz" megaminer-z0
-(cd "$output" && sha256sum "MeGaMiNeR-Z0-Miner-v$version-hiveos.tar.gz" > "MeGaMiNeR-Z0-Miner-v$version-hiveos.tar.gz.sha256")
-ls -lh "$output/MeGaMiNeR-Z0-Miner-v$version-linux-x86_64.tar.gz" "$output/MeGaMiNeR-Z0-Miner-v$version-hiveos.tar.gz"
+tar --sort=name --owner=0 --group=0 --numeric-owner -C "$work" -czf "$output/$CUSTOM_ARCHIVE" "$CUSTOM_NAME"
+(cd "$output" && sha256sum "$CUSTOM_ARCHIVE" > "$CUSTOM_ARCHIVE.sha256")
+ls -lh "$output/MeGaMiNeR-Z0-Miner-v$version-linux-x86_64.tar.gz" "$output/$CUSTOM_ARCHIVE"

@@ -1,6 +1,6 @@
 # MeGaMiNeR Z0 Miner
 
-## V3.0 Beta
+## V3.0.1 Beta
 
 **Rust-powered. NVIDIA CUDA accelerated. Built for reliable QPoW mining.**
 
@@ -12,11 +12,11 @@ telemetry for hashrate, power, temperature and clocks.
 
 | Platform | Package | Verification |
 |---|---|---|
-| Windows 10/11 x64 | `MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip` | Native Windows CUDA build is run by GitHub Actions. Live GPU mining remains unverified until Windows hardware testing. |
-| Linux x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz` | Built on DEV02 with Rust 1.99.0 and CUDA feature enabled; CUDA mining smoke-tested on two RTX 3060 Laptop GPUs. |
-| HiveOS x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz` | Wrapper, wallet validation, upgrade preservation and statistics fixtures tested. Native HiveOS installation has not been run. |
+| Windows 10/11 x64 | `MeGaMiNeR-Z0-Miner-v3.0.1-beta-windows-x64.zip` | Windows CI package build pending. Live GPU mining remains unverified. |
+| Linux x86-64 | `MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz` | Rust 1.99.0 CUDA package build pending. |
+| HiveOS x86-64 | `megaminer-z0-3.0.1_beta.tar.gz` | HiveOS CI package build pending; naming contract has a local fixture regression test. |
 
-The public release page will be available at [GitHub Releases](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.0-beta) after its native Linux and Windows package workflows pass.
+The corrective package is being prepared for [V3.0.1 Beta](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v3.0.1-beta). That release URL will become active after CI packaging and live HiveOS installation validation.
 
 ## Features
 
@@ -77,10 +77,14 @@ GPU mining; no Windows GPU runtime result is claimed in this beta.
 
 Use the custom miner `megaminer-z0`. The importable example is
 [`hive/megaminer-z0-flight-sheet.json`](hive/megaminer-z0-flight-sheet.json).
-Its miner URL is:
+The HiveOS installer parses the final hyphen-delimited filename component as
+the version and requires the extracted top directory to match the custom miner
+name. V3.0.1 therefore uses `megaminer-z0-3.0.1_beta.tar.gz`, containing the
+single `megaminer-z0/` directory. The flight sheet miner URL, once V3.0.1
+is published, is:
 
 ```text
-https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.0-beta/MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz
+https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.0.1-beta/megaminer-z0-3.0.1_beta.tar.gz
 ```
 
 The example uses the HiveOS template `%WAL%.%WORKER_NAME%` and extra
@@ -123,10 +127,10 @@ power limits.
 
 ## Release details
 
-- Version: `3.0.0-beta`
+- Version: `3.0.1-beta`
 - Algorithm: QPoW
 - Network: Z0
 - Windows live GPU mining: unverified
-- Publication: V3.0 Beta public release requested; package workflow must pass first
+- Publication: held until HiveOS installation and live mining validation pass
 
 **MeGaMiNeR — Performance through precision.**

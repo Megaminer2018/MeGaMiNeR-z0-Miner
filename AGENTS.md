@@ -129,3 +129,19 @@ response do not establish that every proposed change is correct.
   “none” when local resources handled the task. Do not start or resume the V2.0
   mining acceptance test until this local delegation check is complete. Do not
   implement the deferred V2.1 change order.
+
+## HiveOS custom miner package naming contract
+
+- HiveOS derives the custom miner identity by stripping the final hyphenated
+  version component from the installation archive basename. Keep the version
+  component free of hyphens and use exactly `<CUSTOM_NAME>-<CUSTOM_VERSION>.tar.gz`.
+- The tar archive must contain exactly one top-level directory named
+  `<CUSTOM_NAME>`, matching the manifest, install path, and custom miner
+  selector. For this project that identity is `megaminer-z0` and the version
+  is underscore-normalized, such as `3.0.1_beta`; never package a versioned
+  or differently cased top-level directory.
+- Run `hive/test-package-contract.sh` on every HiveOS package. It reproduces
+  HiveOS filename parsing, verifies the extracted root, executable bits, and
+  shell syntax. Do not publish a package unless this test passes.
+- HiveOS packages must be installed and live-mining validated on a dedicated
+  approved test rig. Do not install, restart, or modify production rigs.

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   RUST_MIN_STACK: 33554432
@@ -44,50 +44,17 @@ jobs:
         run: |
           CUDA_LIB_DIR="$CUDA_PATH/lib64" scripts/package-linux-release.sh target/release/z0-miner dist
           bash hive/test.sh
-          (cd dist && sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz.sha256 && sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz.sha256)
+          (cd dist && sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz.sha256 && sha256sum -c megaminer-z0-3.0.1_beta.tar.gz.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: v3-beta-linux-and-hiveos
+          name: v3.0.1-beta-linux-and-hiveos
           path: |
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz.sha256
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz.sha256
+            dist/MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz
+            dist/MeGaMiNeR-Z0-Miner-v3.0.1-beta-linux-x86_64.tar.gz.sha256
+            dist/megaminer-z0-3.0.1_beta.tar.gz
+            dist/megaminer-z0-3.0.1_beta.tar.gz.sha256
           if-no-files-found: error
           retention-days: 30
-
-  publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development/v3-beta'
-    needs: [linux-hiveos, windows-x64]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: v3-beta-*
-          merge-multiple: true
-          path: dist
-      - name: Verify release archives
-        run: |
-          cd dist
-          sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz.sha256
-          sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz.sha256
-          sha256sum -c MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip.sha256
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v3.0.0-beta
-          target_commitish: ${{ github.sha }}
-          name: MeGaMiNeR Z0 Miner V3.0 Beta
-          body_path: RELEASE_NOTES_v3.0.0-beta.md
-          prerelease: true
-          make_latest: false
-          files: |
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-linux-x86_64.tar.gz.sha256
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-hiveos.tar.gz.sha256
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip
-            dist/MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip.sha256
 
   windows-x64:
     runs-on: windows-2022
@@ -116,7 +83,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $name = 'MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64'
+          $name = 'MeGaMiNeR-Z0-Miner-v3.0.1-beta-windows-x64'
           $stage = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item 'target/x86_64-pc-windows-msvc/release/z0-miner.exe' $stage
@@ -139,9 +106,9 @@ jobs:
           Get-FileHash -Algorithm SHA256 $archive
       - uses: actions/upload-artifact@v4
         with:
-          name: v3-beta-windows-x64
+          name: v3.0.1-beta-windows-x64
           path: |
-            MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip
-            MeGaMiNeR-Z0-Miner-v3.0.0-beta-windows-x64.zip.sha256
+            MeGaMiNeR-Z0-Miner-v3.0.1-beta-windows-x64.zip
+            MeGaMiNeR-Z0-Miner-v3.0.1-beta-windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 30
