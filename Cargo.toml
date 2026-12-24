@@ -1,6 +1,6 @@
 [package]
 name = "z0-miner"
-version = "1.0.0"
+version = "3.1.7"
 edition = "2021"
 publish = false
 description = "z0 QPoW miner: Quantus-compatible work with the z0 commitment in the nonce (CPU, CUDA, wgpu)"
@@ -12,18 +12,22 @@ repository = "https://github.com/z0-Network/z0-Miner"
 exclude = ["quantus"]
 
 [features]
-default = ["wgpu"]
+default = ["cuda"]
 # NVIDIA GPUs via the upstream quantus-miner CUDA engine (needs the NVIDIA driver and NVRTC at runtime).
 cuda = ["dep:engine-cuda"]
 # AMD, Intel, Apple and NVIDIA GPUs via the upstream wgpu engine (Vulkan, DX12, Metal).
 wgpu = ["dep:engine-gpu"]
 
 [dependencies]
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+crossterm = "0.28"
+signal-hook = "0.3"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive", "env"] }
 env_logger = "0.10"
 log = "0.4"
 hex = "0.4"
+libloading = "0.9.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1.36", features = ["full"] }

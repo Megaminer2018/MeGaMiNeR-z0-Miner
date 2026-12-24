@@ -1,0 +1,14 @@
+name: Verify Linux CUDA miner
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - run: cargo test --locked --release --workspace --all-targets --no-default-features --features cuda
+      - run: cargo build --locked --release --workspace --no-default-features --features cuda
+      - run: target/release/z0-miner --version
+      - run: bash hive/test-stats.sh

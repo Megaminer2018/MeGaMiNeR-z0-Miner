@@ -17,7 +17,11 @@ impl Search {
         let work = nonce.to_big_endian();
         self.reply
             .send(EngineStatus::Found {
-                candidate: EngineCandidate { nonce, work, hash: U512::zero() },
+                candidate: EngineCandidate {
+                    nonce,
+                    work,
+                    hash: U512::zero(),
+                },
                 hash_count: 1,
                 origin: FoundOrigin::Unknown,
             })
@@ -41,15 +45,30 @@ impl MinerEngine for ControlledEngine {
         self
     }
 
-    fn search_range(&self, ctx: &JobContext, range: EngineRange, cancel: &dyn CancelCheck) -> EngineStatus {
+    fn search_range(
+        &self,
+        ctx: &JobContext,
+        range: EngineRange,
+        cancel: &dyn CancelCheck,
+    ) -> EngineStatus {
         if cancel.is_cancelled() {
             return EngineStatus::Cancelled { hash_count: 0 };
         }
         let (reply, result) = sync::sync_channel(1);
-        if self.0.send(Search { header: ctx.header, range, reply }).is_err() {
+        if self
+            .0
+            .send(Search {
+                header: ctx.header,
+                range,
+                reply,
+            })
+            .is_err()
+        {
             return EngineStatus::DeviceLost { hash_count: 0 };
         }
-        result.recv_timeout(Duration::from_secs(10)).unwrap_or(EngineStatus::DeviceLost { hash_count: 0 })
+        result
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or(EngineStatus::DeviceLost { hash_count: 0 })
     }
 }
 
@@ -61,13 +80,24 @@ fn pool() -> (quinn::Endpoint, String) {
         key: rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()),
         fingerprint: fingerprint.clone(),
     };
-    (crate::tls::server("127.0.0.1:0".parse().unwrap(), &id, proto::ALPN).unwrap(), fingerprint)
+    (
+        crate::tls::server("127.0.0.1:0".parse().unwrap(), &id, proto::ALPN).unwrap(),
+        fingerprint,
+    )
 }
 
-async fn accept(pool: &quinn::Endpoint) -> (quinn::Connection, quinn::SendStream, quinn::RecvStream) {
+async fn accept(
+    pool: &quinn::Endpoint,
+) -> (quinn::Connection, quinn::SendStream, quinn::RecvStream) {
     let conn = pool.accept().await.unwrap().await.unwrap();
     let (send, mut recv) = conn.accept_bi().await.unwrap();
-    assert_eq!(proto::read_message(&mut recv).await.unwrap(), PoolMessage::Hello { token: "test".into(), account: "worker".into() });
+    assert_eq!(
+        proto::read_message(&mut recv).await.unwrap(),
+        PoolMessage::Hello {
+            token: "test".into(),
+            account: "worker".into()
+        }
+    );
     (conn, send, recv)
 }
 
@@ -90,7 +120,15 @@ async fn replaced_job(reconnect: bool, replacements: Vec<PoolMessage>, forward_o
     let client_stats = stats.clone();
     let client = tokio::spawn(async move {
         loop {
-            let _ = run_with(&mut workers, addr, &fingerprint, "test", "worker", client_stats.clone()).await;
+            let _ = run_with(
+                &mut workers,
+                addr,
+                &fingerprint,
+                "test",
+                "worker",
+                client_stats.clone(),
+            )
+            .await;
         }
     });
 
@@ -108,7 +146,9 @@ async fn replaced_job(reconnect: bool, replacements: Vec<PoolMessage>, forward_o
         let mut new_id = 0;
         let mut new_header = [0; 32];
         for replacement in replacements {
-            let PoolMessage::Job(j) = &replacement else { panic!("expected a pool job") };
+            let PoolMessage::Job(j) = &replacement else {
+                panic!("expected a pool job")
+            };
             new_id = j.job_id;
             new_header = proto::hex32(&j.pre_hash).unwrap();
             let generation = shared.generation.load(Ordering::SeqCst);
@@ -124,16 +164,46 @@ async fn replaced_job(reconnect: bool, replacements: Vec<PoolMessage>, forward_o
         let nonce = current.found();
         let mut expected = Vec::new();
         if forward_old {
-            expected.push(PoolMessage::Share { job_id: 7, nonce: hex::encode(old_nonce) });
+            expected.push(PoolMessage::Share {
+                job_id: 7,
+                nonce: hex::encode(old_nonce),
+            });
         }
-        expected.push(PoolMessage::Share { job_id: new_id, nonce: hex::encode(nonce) });
+        expected.push(PoolMessage::Share {
+            job_id: new_id,
+            nonce: hex::encode(nonce),
+        });
         let mut received = Vec::new();
-        for share in &expected {
+        for (index, share) in expected.iter().enumerate() {
             let actual = proto::read_message(&mut recv).await.unwrap();
             let matches = actual == *share;
             received.push(actual);
             if !matches {
                 break;
+            }
+            // The z0-pool/1 verdict names only the job, not the submitted
+            // nonce. Shares for one job are deliberately serialized so the
+            // originating GPU remains identifiable. Release the next same-job
+            // share only after the pool acknowledges this one.
+            let share_job = match share {
+                PoolMessage::Share { job_id, .. } => *job_id,
+                _ => unreachable!("expected share fixture"),
+            };
+            let next_same_job = expected.get(index + 1).is_some_and(
+                |next| matches!(next, PoolMessage::Share { job_id, .. } if *job_id == share_job),
+            );
+            if next_same_job {
+                proto::write_message(
+                    &mut send,
+                    &PoolMessage::ShareAck {
+                        job_id: share_job,
+                        accepted: true,
+                        reason: None,
+                        found: vec![],
+                    },
+                )
+                .await
+                .unwrap();
             }
         }
         let sent = stats.shares_sent.load(Ordering::Relaxed);
@@ -146,8 +216,15 @@ async fn replaced_job(reconnect: bool, replacements: Vec<PoolMessage>, forward_o
     drop(searches);
     pool.close(0u32.into(), b"test complete");
     let (received, sent, expected) = result.expect("local pool test exceeded its deadline");
-    assert_eq!(received, expected, "only shares still eligible on this connection should reach the pool");
-    assert_eq!(sent, expected.len() as u64, "only transmitted shares must count as sent");
+    assert_eq!(
+        received, expected,
+        "only shares still eligible on this connection should reach the pool"
+    );
+    assert_eq!(
+        sent,
+        expected.len() as u64,
+        "only transmitted shares must count as sent"
+    );
 }
 
 #[tokio::test]
@@ -197,21 +274,110 @@ async fn does_not_revive_share_after_job_id_is_reused_twice() {
 
 #[tokio::test]
 async fn drops_late_share_when_header_changes_with_same_prefix() {
-    let PoolMessage::Job(mut replacement) = job(7, 1) else { unreachable!() };
+    let PoolMessage::Job(mut replacement) = job(7, 1) else {
+        unreachable!()
+    };
     replacement.pre_hash = hex::encode([2; 32]);
     replaced_job(false, vec![PoolMessage::Job(replacement)], false).await;
 }
 
 #[tokio::test]
 async fn drops_late_share_when_prefix_changes_with_same_header() {
-    let PoolMessage::Job(mut replacement) = job(7, 1) else { unreachable!() };
+    let PoolMessage::Job(mut replacement) = job(7, 1) else {
+        unreachable!()
+    };
     replacement.nonce_prefix = hex::encode([2; 32]);
     replaced_job(false, vec![PoolMessage::Job(replacement)], false).await;
 }
 
 #[tokio::test]
 async fn drops_late_share_when_target_changes_with_same_header_and_prefix() {
-    let PoolMessage::Job(mut replacement) = job(7, 1) else { unreachable!() };
+    let PoolMessage::Job(mut replacement) = job(7, 1) else {
+        unreachable!()
+    };
     replacement.share_target = hex::encode([0x7f; 64]);
     replaced_job(false, vec![PoolMessage::Job(replacement)], false).await;
+}
+
+// Exercise the production QUIC/epoch path through both account changes.
+// A result from an old device launch must never be resubmitted on a new account.
+#[tokio::test]
+async fn fee_switch_separates_accounts_and_recovers_after_disconnect() {
+    let (pool, fingerprint) = pool();
+    let addr = pool.local_addr().unwrap();
+    let (tx, mut searches) = mpsc::unbounded_channel();
+    let stats = Arc::new(MinerStats::default());
+    let mut workers = Workers::spawn(vec![Arc::new(ControlledEngine(tx))], stats.clone());
+    let shared = workers.shared.clone();
+    let names = ["user.rig", "developer.fee", "user.rig"];
+    let client = tokio::spawn(async move {
+        for name in names {
+            workers.fee.dev = name == "developer.fee";
+            let _ = run_with(
+                &mut workers,
+                addr,
+                &fingerprint,
+                "test",
+                name,
+                stats.clone(),
+            )
+            .await;
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut late: Option<Search> = None;
+        for (i, name) in names.into_iter().enumerate() {
+            let conn = pool.accept().await.unwrap().await.unwrap();
+            let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+            assert_eq!(
+                proto::read_message(&mut recv).await.unwrap(),
+                PoolMessage::Hello {
+                    token: "test".into(),
+                    account: name.into()
+                }
+            );
+            let generation = shared.generation.load(Ordering::SeqCst);
+            proto::write_message(&mut send, &job(17, (i + 1) as u8))
+                .await
+                .unwrap();
+            while shared.generation.load(Ordering::SeqCst) == generation {
+                tokio::task::yield_now().await;
+            }
+            if let Some(old) = late.take() {
+                old.found();
+            }
+            let search = searches.recv().await.unwrap();
+            assert_eq!(search.header, [(i + 1) as u8; 32]);
+            let nonce = search.found();
+            assert_eq!(
+                proto::read_message(&mut recv).await.unwrap(),
+                PoolMessage::Share {
+                    job_id: 17,
+                    nonce: hex::encode(nonce)
+                }
+            );
+            let ledger = if i == 1 { "developer_ar" } else { "ar" };
+            let before = monitor::snapshot()[ledger][0].as_u64().unwrap();
+            proto::write_message(
+                &mut send,
+                &PoolMessage::ShareAck {
+                    job_id: 17,
+                    accepted: true,
+                    reason: None,
+                    found: vec![],
+                },
+            )
+            .await
+            .unwrap();
+            while monitor::snapshot()[ledger][0] == before {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(monitor::snapshot()[ledger][0], before + 1);
+            late = Some(searches.recv().await.unwrap());
+            conn.close(0u32.into(), b"account change");
+        }
+    })
+    .await
+    .expect("account switch timed out");
+    client.abort();
 }

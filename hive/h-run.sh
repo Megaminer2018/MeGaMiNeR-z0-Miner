@@ -5,11 +5,42 @@ source ./h-manifest.conf
 exec 9> .miner.lock
 flock -n 9 || { echo "Z0 miner already running" >&2; exit 1; }
 fail() { echo "Z0: $*" >&2; exit 1; }
+valid_electricity_cost() {
+    [[ $1 =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$ ]] || return 1
+    awk -v value="$1" 'BEGIN { n=value+0; s=tolower(sprintf("%g",n)); if (n < 0 || n > 1000 || s ~ /inf|nan/) exit 1 }'
+}
+sha256sum --check --status z0-miner.sha256 || fail "Executable integrity check failed"
 read -r identity < "$CUSTOM_CONFIG_FILENAME" || fail 'Missing or invalid flight sheet configuration'
 wallet=${identity%%.*}
 rig=rig
 if [[ $identity == *.* ]]; then rig=${identity#*.}; fi
 [[ $rig =~ ^[A-Za-z0-9_-]{1,32}$ ]] || fail 'Invalid worker name'
+extra_args=()
+configured_address=
+electricity_cost_seen=0
+readarray -t config_lines <<< "${CUSTOM_USER_CONFIG:-}"
+for line in "${config_lines[@]}"; do
+    read -r -a words <<< "$line"
+    while (( ${#words[@]} )); do
+        case "${words[0]}" in
+            --algorithm)
+                [[ ${words[1]:-} == Z0 ]] || fail 'Unsupported algorithm'
+                ;;
+            --electricity-cost)
+                [[ $electricity_cost_seen == 0 ]] || fail 'Duplicate --electricity-cost value'
+                [[ -n ${words[1]:-} ]] && valid_electricity_cost "${words[1]}" || fail 'Invalid --electricity-cost value'
+                extra_args+=(--electricity-cost "${words[1]}")
+                electricity_cost_seen=1
+                ;;
+            --z0-address)
+                [[ ${words[1]:-} =~ ^z01[a-z0-9]+$ ]] || fail 'Invalid --z0-address value'
+                configured_address=${words[1]}
+                ;;
+            *) fail 'Unknown Z0 argument' ;;
+        esac
+        words=("${words[@]:2}")
+    done
+done
 if [[ $wallet == @file ]]; then
     file=/hive-config/z0-wallet.txt
     [[ -r $file ]] || fail "Missing or unreadable $file"
@@ -18,6 +49,7 @@ if [[ $wallet == @file ]]; then
     wallet=${lines[0]%$'\r'}
     [[ $wallet == z01* ]] || fail "Expected a mainnet address in $file"
 fi
+[[ -z $configured_address || $wallet == "$configured_address" ]] || fail 'Wallet does not match --z0-address'
 
 # Only send the payout destination to the official pool over verified HTTPS.
 api=https://pool.z0.network/api
@@ -46,5 +78,23 @@ jq -e --arg id "$worker" '
 
 mkdir -p "$(dirname "$CUSTOM_LOG_BASENAME")"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
-export Z0_HIVE=1
-exec ./z0-miner --engine cuda --account "$worker.$rig" > >(tee "$CUSTOM_LOG_BASENAME.log") 2>&1
+export LD_LIBRARY_PATH="$(pwd)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The HiveOS installer deletes the miner directory on replacement. Keep state
+# under the declared miner-specific log directory, which custom-get preserves.
+state_root="$(dirname "$CUSTOM_LOG_BASENAME")/state"
+export XDG_CONFIG_HOME="$state_root/config"
+export XDG_STATE_HOME="$state_root/data"
+mkdir -p "$XDG_CONFIG_HOME/megaminer" "$XDG_STATE_HOME/megaminer-z0"
+# Migrate in-place upgrades when the former directory is still present. Never
+# overwrite a checkpoint or theme already stored at the persistent location.
+if [[ -f .config/megaminer/z0-color.txt && ! -e $XDG_CONFIG_HOME/megaminer/z0-color.txt ]]; then
+    cp -n .config/megaminer/z0-color.txt "$XDG_CONFIG_HOME/megaminer/"
+fi
+for checkpoint in .local/state/megaminer-z0/*.clock; do
+    [[ -f $checkpoint ]] || continue
+    [[ -e $XDG_STATE_HOME/megaminer-z0/${checkpoint##*/} ]] || cp -n "$checkpoint" "$XDG_STATE_HOME/megaminer-z0/"
+done
+export Z0_LOG_FILE="$CUSTOM_LOG_BASENAME.log"
+export Z0_STATS_FILE="$CUSTOM_LOG_BASENAME.json"
+: > "$Z0_STATS_FILE"
+exec ./z0-miner --engine cuda --account "$worker.$rig" "${extra_args[@]}"

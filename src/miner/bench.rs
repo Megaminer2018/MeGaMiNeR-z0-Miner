@@ -79,7 +79,13 @@ pub(crate) fn found_progress(start: U512, candidate: U512, hash_count: u64) -> u
 }
 
 /// One worker thread's search until the deadline; the same loop the pool client runs.
-fn search_until(engine: &dyn MinerEngine, ctx: &JobContext, mode: Mode, until: Instant, c: &Counters) {
+fn search_until(
+    engine: &dyn MinerEngine,
+    ctx: &JobContext,
+    mode: Mode,
+    until: Instant,
+    c: &Counters,
+) {
     let mut rng = rand::rng();
     let (mut prefix, mut low) = ([0u8; 32], [0u8; 32]);
     rng.fill_bytes(&mut prefix);
@@ -94,8 +100,15 @@ fn search_until(engine: &dyn MinerEngine, ctx: &JobContext, mode: Mode, until: I
     let cancel = Deadline(until);
     while !cancel.is_cancelled() {
         match engine.search_range(ctx, EngineRange { start, end }, &cancel) {
-            EngineStatus::Found { candidate, hash_count, .. } => {
-                c.hashes.fetch_add(found_progress(start, candidate.nonce, hash_count), Ordering::Relaxed);
+            EngineStatus::Found {
+                candidate,
+                hash_count,
+                ..
+            } => {
+                c.hashes.fetch_add(
+                    found_progress(start, candidate.nonce, hash_count),
+                    Ordering::Relaxed,
+                );
                 c.found.fetch_add(1, Ordering::Relaxed);
                 let exact = pow_core::hash_from_nonce(ctx, candidate.nonce);
                 let prefix_kept = mode == Mode::Free || candidate.work[..32] == prefix;
@@ -104,7 +117,9 @@ fn search_until(engine: &dyn MinerEngine, ctx: &JobContext, mode: Mode, until: I
                 }
                 start = candidate.nonce + U512::one();
             }
-            EngineStatus::Exhausted { hash_count } | EngineStatus::Cancelled { hash_count } | EngineStatus::DeviceLost { hash_count } => {
+            EngineStatus::Exhausted { hash_count }
+            | EngineStatus::Cancelled { hash_count }
+            | EngineStatus::DeviceLost { hash_count } => {
                 c.hashes.fetch_add(hash_count, Ordering::Relaxed);
                 break;
             }
@@ -115,9 +130,21 @@ fn search_until(engine: &dyn MinerEngine, ctx: &JobContext, mode: Mode, until: I
 
 /// One measurement on the calling thread (GPU engines bind buffers to the thread, so the
 /// warm-up runs on it too).
-fn measure_here(engine: &dyn MinerEngine, ctx: &JobContext, mode: Mode, opts: &BenchOptions, counters: &Counters) -> f64 {
+fn measure_here(
+    engine: &dyn MinerEngine,
+    ctx: &JobContext,
+    mode: Mode,
+    opts: &BenchOptions,
+    counters: &Counters,
+) -> f64 {
     if !opts.warmup.is_zero() {
-        search_until(engine, ctx, mode, Instant::now() + opts.warmup, &Counters::default());
+        search_until(
+            engine,
+            ctx,
+            mode,
+            Instant::now() + opts.warmup,
+            &Counters::default(),
+        );
     }
     let t0 = Instant::now();
     search_until(engine, ctx, mode, t0 + opts.duration, counters);
@@ -127,10 +154,21 @@ fn measure_here(engine: &dyn MinerEngine, ctx: &JobContext, mode: Mode, opts: &B
 fn job(opts: &BenchOptions) -> JobContext {
     let mut header = [0u8; 32];
     rand::rng().fill_bytes(&mut header);
-    JobContext::new(header, opts.share_difficulty.map(U512::from).unwrap_or(U512::MAX))
+    JobContext::new(
+        header,
+        opts.share_difficulty.map(U512::from).unwrap_or(U512::MAX),
+    )
 }
 
-fn row(built: &Built, device_index: usize, device: &str, workers: usize, mode: Mode, seconds: f64, c: &Counters) -> BenchResult {
+fn row(
+    built: &Built,
+    device_index: usize,
+    device: &str,
+    workers: usize,
+    mode: Mode,
+    seconds: f64,
+    c: &Counters,
+) -> BenchResult {
     let hashes = c.hashes.load(Ordering::Relaxed);
     let hashrate = hashes as f64 / seconds.max(1e-9);
     BenchResult {
@@ -162,10 +200,25 @@ pub fn run(built: &Built, opts: &BenchOptions) -> Vec<BenchResult> {
         for &mode in &opts.modes {
             let (ctx, counters) = (job(opts), Counters::default());
             let seconds = std::thread::scope(|s| {
-                let handles: Vec<_> = (0..built.workers).map(|_| s.spawn(|| measure_here(built.engine.as_ref(), &ctx, mode, opts, &counters))).collect();
-                handles.into_iter().map(|h| h.join().expect("bench thread")).fold(0.0f64, f64::max)
+                let handles: Vec<_> = (0..built.workers)
+                    .map(|_| {
+                        s.spawn(|| measure_here(built.engine.as_ref(), &ctx, mode, opts, &counters))
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().expect("bench thread"))
+                    .fold(0.0f64, f64::max)
             });
-            out.push(row(built, 0, &format!("{} threads", built.workers), built.workers, mode, seconds, &counters));
+            out.push(row(
+                built,
+                0,
+                &format!("{} threads", built.workers),
+                built.workers,
+                mode,
+                seconds,
+                &counters,
+            ));
         }
         return out;
     }
@@ -185,7 +238,9 @@ pub fn run(built: &Built, opts: &BenchOptions) -> Vec<BenchResult> {
                 for &mode in &opts.modes {
                     let (ctx, counters) = (job(opts), Counters::default());
                     let seconds = measure_here(built.engine.as_ref(), &ctx, mode, opts, &counters);
-                    rows.lock().unwrap().push(row(built, i, device, 1, mode, seconds, &counters));
+                    rows.lock()
+                        .unwrap()
+                        .push(row(built, i, device, 1, mode, seconds, &counters));
                 }
                 super::engines::clear_thread_state(built.kind);
                 *t += 1;
@@ -219,7 +274,10 @@ mod tests {
         for r in &rows {
             assert!(r.hashes > 0 && r.hashrate > 0.0);
             assert!(r.shares_found > 0, "difficulty 500 must produce hits");
-            assert_eq!(r.shares_found, r.shares_valid, "every CPU hit verifies and keeps the prefix");
+            assert_eq!(
+                r.shares_found, r.shares_valid,
+                "every CPU hit verifies and keeps the prefix"
+            );
         }
         let json = serde_json::to_string(&rows).unwrap();
         assert!(json.contains("\"mode\":\"prefix\"") && json.contains("\"engine\":\"cpu\""));

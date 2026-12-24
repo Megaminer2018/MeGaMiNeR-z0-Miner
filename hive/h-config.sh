@@ -12,9 +12,17 @@
         args+=("${words[@]}")
     done
     address=
+    electricity_cost_seen=0
     while (( ${#args[@]} )); do
         case "${args[0]}" in
             --algorithm) [[ ${args[1]:-} == Z0 ]] || exit 1 ;;
+            --electricity-cost)
+                value=${args[1]:-}
+                [[ $electricity_cost_seen == 0 ]] || exit 1
+                [[ $value =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$ ]] || exit 1
+                awk -v value="$value" 'BEGIN { n=value+0; s=tolower(sprintf("%g",n)); if (n < 0 || n > 1000 || s ~ /inf|nan/) exit 1 }' || exit 1
+                electricity_cost_seen=1
+                ;;
             --z0-address)
                 [[ -z $address && ${args[1]:-} =~ ^z01[a-z0-9]+$ ]] || exit 1
                 address=${args[1]}

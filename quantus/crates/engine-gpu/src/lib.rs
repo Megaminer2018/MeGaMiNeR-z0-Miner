@@ -100,7 +100,9 @@ pub fn list_adapters() -> Vec<AdapterDesc> {
                 device_type: format!("{:?}", info.device_type),
                 vendor: info.vendor,
                 device: info.device,
-                driver: format!("{} {}", info.driver, info.driver_info).trim().to_string(),
+                driver: format!("{} {}", info.driver, info.driver_info)
+                    .trim()
+                    .to_string(),
                 kernel: Kernel::for_adapter(&adapters[pos]).id(),
                 default_selected: selected.contains(&pos),
             }

@@ -88,16 +88,27 @@ pub struct Built {
     pub workers: usize,
     /// One entry per GPU device (empty for the CPU engine).
     pub devices: Vec<String>,
+    /// Physical PCI addresses in worker order, when the backend exposes them.
+    pub device_pci: Vec<String>,
     /// Nonces per launch (GPU) or per cancellation check (CPU).
     pub batch: u64,
 }
 
 pub fn cpu_count() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
 }
 
 pub fn build_cpu(workers: usize) -> Built {
-    Built { kind: EngineKind::Cpu, engine: Arc::new(FastCpuEngine::new(CPU_BATCH)), workers: workers.max(1), devices: vec![], batch: CPU_BATCH }
+    Built {
+        kind: EngineKind::Cpu,
+        engine: Arc::new(FastCpuEngine::new(CPU_BATCH)),
+        workers: workers.max(1),
+        devices: vec![],
+        device_pci: vec![],
+        batch: CPU_BATCH,
+    }
 }
 
 #[cfg(feature = "cuda")]
@@ -106,15 +117,28 @@ pub fn build_cuda(opts: &EngineOptions) -> anyhow::Result<Built> {
     if let Some(devices) = &opts.devices {
         // The upstream engine opens every CUDA device it sees; the driver's own filter is the
         // device selection. It must be set before the driver initialises.
-        let list = devices.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",");
+        let list = devices
+            .iter()
+            .map(|d| d.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
         std::env::set_var("CUDA_VISIBLE_DEVICES", &list);
         log::info!("CUDA devices limited to {list} (CUDA_VISIBLE_DEVICES)");
     }
     nvrtc::prepare();
     let batch = opts.gpu_batch.unwrap_or(DEFAULT_CUDA_BATCH);
-    let engine = engine_cuda::CudaEngine::try_new(batch, opts.throttle_ms).map_err(|e| anyhow!("CUDA engine: {e}{}", nvrtc::hint()))?;
+    let engine = engine_cuda::CudaEngine::try_new(batch, opts.throttle_ms)
+        .map_err(|e| anyhow!("CUDA engine: {e}{}", nvrtc::hint()))?;
     let devices = engine.device_names();
-    Ok(Built { kind: EngineKind::Cuda, workers: devices.len(), devices, engine: Arc::new(engine), batch: batch as u64 })
+    let device_pci = engine.device_pci_bus_ids();
+    Ok(Built {
+        kind: EngineKind::Cuda,
+        workers: devices.len(),
+        devices,
+        device_pci,
+        engine: Arc::new(engine),
+        batch: batch as u64,
+    })
 }
 
 #[cfg(not(feature = "cuda"))]
@@ -125,10 +149,22 @@ pub fn build_cuda(_opts: &EngineOptions) -> anyhow::Result<Built> {
 #[cfg(feature = "wgpu")]
 pub fn build_wgpu(opts: &EngineOptions) -> anyhow::Result<Built> {
     let batch = opts.gpu_batch.unwrap_or(DEFAULT_WGPU_BATCH);
-    let engine = engine_gpu::GpuEngine::try_new_with_devices(batch, opts.throttle_ms, opts.allow_integrated, opts.devices.clone())
-        .map_err(|e| anyhow::anyhow!("wgpu engine: {e}"))?;
+    let engine = engine_gpu::GpuEngine::try_new_with_devices(
+        batch,
+        opts.throttle_ms,
+        opts.allow_integrated,
+        opts.devices.clone(),
+    )
+    .map_err(|e| anyhow::anyhow!("wgpu engine: {e}"))?;
     let devices = engine.device_names();
-    Ok(Built { kind: EngineKind::Wgpu, workers: devices.len(), devices, engine: Arc::new(engine), batch: batch as u64 })
+    Ok(Built {
+        kind: EngineKind::Wgpu,
+        workers: devices.len(),
+        devices,
+        device_pci: vec![],
+        engine: Arc::new(engine),
+        batch: batch as u64,
+    })
 }
 
 #[cfg(not(feature = "wgpu"))]
@@ -198,7 +234,10 @@ pub struct DeviceReport {
 /// Enumerate what each engine can mine on. The CUDA entry starts the CUDA engine (the upstream
 /// engine has no cheaper probe), so it also proves that the driver and NVRTC load.
 pub fn list_devices() -> DeviceReport {
-    let mut report = DeviceReport { devices: vec![], unavailable: vec![] };
+    let mut report = DeviceReport {
+        devices: vec![],
+        unavailable: vec![],
+    };
     report.devices.push(DeviceInfo {
         engine: EngineKind::Cpu,
         index: 0,
@@ -208,7 +247,10 @@ pub fn list_devices() -> DeviceReport {
         default: true,
         detail: "--cpu-workers N".into(),
     });
-    match build_cuda(&EngineOptions { gpu_batch: Some(1 << 16), ..Default::default() }) {
+    match build_cuda(&EngineOptions {
+        gpu_batch: Some(1 << 16),
+        ..Default::default()
+    }) {
         Ok(b) => {
             for (index, name) in b.devices.iter().enumerate() {
                 report.devices.push(DeviceInfo {
@@ -228,7 +270,10 @@ pub fn list_devices() -> DeviceReport {
     {
         let adapters = engine_gpu::list_adapters();
         if adapters.is_empty() {
-            report.unavailable.push((EngineKind::Wgpu, "no Vulkan, DX12 or Metal adapter found".into()));
+            report.unavailable.push((
+                EngineKind::Wgpu,
+                "no Vulkan, DX12 or Metal adapter found".into(),
+            ));
         }
         for a in adapters {
             report.devices.push(DeviceInfo {
@@ -243,7 +288,10 @@ pub fn list_devices() -> DeviceReport {
         }
     }
     #[cfg(not(feature = "wgpu"))]
-    report.unavailable.push((EngineKind::Wgpu, "not in this build (--features wgpu)".into()));
+    report.unavailable.push((
+        EngineKind::Wgpu,
+        "not in this build (--features wgpu)".into(),
+    ));
     report
 }
 
@@ -278,21 +326,37 @@ mod nvrtc {
     #[cfg(windows)]
     fn prepare_windows() -> anyhow::Result<()> {
         use std::path::PathBuf;
-        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
         if let Ok(exe) = std::env::current_exe() {
             if let Some(d) = exe.parent() {
                 dirs.insert(0, d.to_path_buf());
             }
         }
         // Names the upstream engine can load by itself: nothing to do if one is reachable.
-        let direct = ["nvrtc.dll", "nvrtc64.dll", "nvrtc64_12.dll", "nvrtc64_124.dll", "nvrtc64_124_0.dll", "nvrtc64_120_4.dll", "nvrtc64_120_0.dll"];
-        if dirs.iter().any(|d| direct.iter().any(|n| d.join(n).is_file())) {
+        let direct = [
+            "nvrtc.dll",
+            "nvrtc64.dll",
+            "nvrtc64_12.dll",
+            "nvrtc64_124.dll",
+            "nvrtc64_124_0.dll",
+            "nvrtc64_120_4.dll",
+            "nvrtc64_120_0.dll",
+        ];
+        if dirs
+            .iter()
+            .any(|d| direct.iter().any(|n| d.join(n).is_file()))
+        {
             return Ok(());
         }
         // Toolkit directories: CUDA_PATH, CUDA_PATH_V13_2, ... (bin and bin\x64), then PATH.
         let mut search: Vec<PathBuf> = Vec::new();
         for (k, v) in std::env::vars_os() {
-            if k.to_string_lossy().to_ascii_uppercase().starts_with("CUDA_PATH") {
+            if k.to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("CUDA_PATH")
+            {
                 let root = PathBuf::from(v);
                 search.push(root.join("bin").join("x64"));
                 search.push(root.join("bin"));
@@ -301,13 +365,21 @@ mod nvrtc {
         search.extend(dirs.iter().cloned());
         let mut found: Option<PathBuf> = None;
         for d in &search {
-            let Ok(rd) = std::fs::read_dir(d) else { continue };
+            let Ok(rd) = std::fs::read_dir(d) else {
+                continue;
+            };
             let mut names: Vec<PathBuf> = rd
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| {
-                    let n = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-                    n.starts_with("nvrtc64_") && n.ends_with(".dll") && !n.contains("builtins") && !n.contains("alt")
+                    let n = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                        .unwrap_or_default();
+                    n.starts_with("nvrtc64_")
+                        && n.ends_with(".dll")
+                        && !n.contains("builtins")
+                        && !n.contains("alt")
                 })
                 .collect();
             names.sort();
@@ -316,8 +388,13 @@ mod nvrtc {
                 break;
             }
         }
-        let src = found.ok_or_else(|| anyhow::anyhow!("no nvrtc64_*.dll under CUDA_PATH* or PATH"))?;
-        let cache = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("z0-miner").join("nvrtc");
+        let src =
+            found.ok_or_else(|| anyhow::anyhow!("no nvrtc64_*.dll under CUDA_PATH* or PATH"))?;
+        let cache = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("z0-miner")
+            .join("nvrtc");
         std::fs::create_dir_all(&cache)?;
         let dst = cache.join("nvrtc.dll");
         let fresh = match (std::fs::metadata(&src), std::fs::metadata(&dst)) {
@@ -335,7 +412,11 @@ mod nvrtc {
         if let Some(d) = src.parent() {
             path.push(d.to_path_buf());
         }
-        path.extend(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
+        path.extend(
+            std::env::var_os("PATH")
+                .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+                .unwrap_or_default(),
+        );
         std::env::set_var("PATH", std::env::join_paths(path)?);
         log::info!("NVRTC: using {} (as {})", src.display(), dst.display());
         Ok(())
@@ -365,7 +446,12 @@ mod tests {
     /// Every nonce in `[start, end]` whose hash is below the target, found by repeated
     /// `search_range` calls. Engines may report any hit of a launch first (wgpu reports the
     /// first thread to win), so both sides of each hit are searched again.
-    fn all_hits(engine: &dyn MinerEngine, ctx: &JobContext, start: U512, end: U512) -> BTreeSet<[u8; 64]> {
+    fn all_hits(
+        engine: &dyn MinerEngine,
+        ctx: &JobContext,
+        start: U512,
+        end: U512,
+    ) -> BTreeSet<[u8; 64]> {
         let never = AtomicBool::new(false);
         let cancel = engine_cpu::AtomicBoolCancelCheck(&never);
         let mut out = BTreeSet::new();
@@ -376,10 +462,23 @@ mod tests {
             }
             match engine.search_range(ctx, EngineRange { start: s, end: e }, &cancel) {
                 EngineStatus::Found { candidate, .. } => {
-                    assert!(candidate.nonce >= s && candidate.nonce <= e, "{}: hit outside the range", engine.name());
+                    assert!(
+                        candidate.nonce >= s && candidate.nonce <= e,
+                        "{}: hit outside the range",
+                        engine.name()
+                    );
                     assert_eq!(candidate.work, candidate.nonce.to_big_endian());
-                    assert_eq!(candidate.hash, pow_core::hash_from_nonce(ctx, candidate.nonce), "{}: wrong hash", engine.name());
-                    assert!(candidate.hash < ctx.target, "{}: hit above the target", engine.name());
+                    assert_eq!(
+                        candidate.hash,
+                        pow_core::hash_from_nonce(ctx, candidate.nonce),
+                        "{}: wrong hash",
+                        engine.name()
+                    );
+                    assert!(
+                        candidate.hash < ctx.target,
+                        "{}: hit above the target",
+                        engine.name()
+                    );
                     out.insert(candidate.work);
                     if candidate.nonce > s {
                         todo.push((s, candidate.nonce - U512::one()));
@@ -434,20 +533,34 @@ mod tests {
     fn cpu_engine_finds_exactly_the_valid_nonces_under_the_prefix() {
         let (ctx, start, end) = job();
         let reference = cpu_reference();
-        assert!(reference.len() > 10, "test job should have a few dozen hits, got {}", reference.len());
+        assert!(
+            reference.len() > 10,
+            "test job should have a few dozen hits, got {}",
+            reference.len()
+        );
         let got = all_hits(&FastCpuEngine::new(CPU_BATCH), &ctx, start, end);
         assert_eq!(got, reference);
-        assert!(got.iter().all(|w| w[..32] == prefix()), "a hit left the z0 prefix");
+        assert!(
+            got.iter().all(|w| w[..32] == prefix()),
+            "a hit left the z0 prefix"
+        );
     }
 
     /// GPU engines against the CPU reference on the same job and prefix. Without a usable
     /// device the test prints SKIPPED and passes; set Z0_REQUIRE_GPU=1 to make that a failure.
     fn gpu_matches_cpu(kind: EngineKind) {
-        let opts = EngineOptions { gpu_batch: Some(16_384), ..Default::default() };
+        let opts = EngineOptions {
+            gpu_batch: Some(16_384),
+            ..Default::default()
+        };
         let built = match build(kind, &opts) {
             Ok(b) => b,
             Err(e) => {
-                assert!(std::env::var_os("Z0_REQUIRE_GPU").is_none(), "{} engine required but unavailable: {e}", kind.as_str());
+                assert!(
+                    std::env::var_os("Z0_REQUIRE_GPU").is_none(),
+                    "{} engine required but unavailable: {e}",
+                    kind.as_str()
+                );
                 eprintln!("SKIPPED {}: {e}", kind.as_str());
                 return;
             }
@@ -456,16 +569,34 @@ mod tests {
         let reference = cpu_reference();
         let got = all_hits(built.engine.as_ref(), &ctx, start, end);
         clear_thread_state(kind);
-        assert!(got.iter().all(|w| w[..32] == prefix()), "a hit left the z0 prefix");
+        assert!(
+            got.iter().all(|w| w[..32] == prefix()),
+            "a hit left the z0 prefix"
+        );
         if kind == EngineKind::Cuda {
             // The CUDA kernel's documented contract: about 3e-7 of valid nonces can be missed,
             // nothing invalid is ever returned (every hit is re-hashed on the CPU).
             assert!(got.is_subset(&reference));
-            assert!(reference.len() - got.len() <= 1, "CUDA missed {} of {} hits", reference.len() - got.len(), reference.len());
+            assert!(
+                reference.len() - got.len() <= 1,
+                "CUDA missed {} of {} hits",
+                reference.len() - got.len(),
+                reference.len()
+            );
         } else {
-            assert_eq!(got, reference, "{} and the CPU disagree on the valid nonces", kind.as_str());
+            assert_eq!(
+                got,
+                reference,
+                "{} and the CPU disagree on the valid nonces",
+                kind.as_str()
+            );
         }
-        eprintln!("RAN {} on {:?}: {} valid nonces, identical to the CPU reference", kind.as_str(), built.devices, got.len());
+        eprintln!(
+            "RAN {} on {:?}: {} valid nonces, identical to the CPU reference",
+            kind.as_str(),
+            built.devices,
+            got.len()
+        );
     }
 
     #[test]
@@ -481,9 +612,18 @@ mod tests {
     #[test]
     fn engine_choice_parses() {
         assert_eq!("auto".parse::<EngineChoice>(), Ok(EngineChoice::Auto));
-        assert_eq!("CUDA".parse::<EngineChoice>(), Ok(EngineChoice::Only(EngineKind::Cuda)));
-        assert_eq!("wgpu".parse::<EngineChoice>(), Ok(EngineChoice::Only(EngineKind::Wgpu)));
-        assert_eq!("cpu".parse::<EngineChoice>(), Ok(EngineChoice::Only(EngineKind::Cpu)));
+        assert_eq!(
+            "CUDA".parse::<EngineChoice>(),
+            Ok(EngineChoice::Only(EngineKind::Cuda))
+        );
+        assert_eq!(
+            "wgpu".parse::<EngineChoice>(),
+            Ok(EngineChoice::Only(EngineKind::Wgpu))
+        );
+        assert_eq!(
+            "cpu".parse::<EngineChoice>(),
+            Ok(EngineChoice::Only(EngineKind::Cpu))
+        );
         assert!("opencl".parse::<EngineChoice>().is_err());
     }
 }

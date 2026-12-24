@@ -40,14 +40,19 @@ pub fn load_or_create_identity(dir: &Path) -> anyhow::Result<Identity> {
     let key = PrivatePkcs8KeyDer::from(std::fs::read(&key_path)?);
     let fingerprint = hex::encode(Sha256::digest(cert.as_ref()));
     std::fs::write(dir.join("cert-sha256"), &fingerprint)?;
-    Ok(Identity { cert, key, fingerprint })
+    Ok(Identity {
+        cert,
+        key,
+        fingerprint,
+    })
 }
 
 pub fn server(addr: SocketAddr, id: &Identity, alpn: &[u8]) -> anyhow::Result<Endpoint> {
-    let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_no_client_auth()
-        .with_single_cert(vec![id.cert.clone()], id.key.clone_key().into())?;
+    let mut crypto =
+        rustls::ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_no_client_auth()
+            .with_single_cert(vec![id.cert.clone()], id.key.clone_key().into())?;
     crypto.alpn_protocols = vec![alpn.to_vec()];
     let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(crypto)?));
     let mut transport = quinn::TransportConfig::default();
@@ -57,7 +62,11 @@ pub fn server(addr: SocketAddr, id: &Identity, alpn: &[u8]) -> anyhow::Result<En
     Ok(Endpoint::server(config, addr)?)
 }
 
-pub async fn connect(addr: SocketAddr, fingerprint_hex: &str, alpn: &[u8]) -> anyhow::Result<quinn::Connection> {
+pub async fn connect(
+    addr: SocketAddr,
+    fingerprint_hex: &str,
+    alpn: &[u8],
+) -> anyhow::Result<quinn::Connection> {
     let expected: [u8; 32] = hex::decode(fingerprint_hex.trim())
         .ok()
         .and_then(|v| v.try_into().ok())
@@ -95,7 +104,9 @@ impl ServerCertVerifier for Pinned {
         _: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         if Sha256::digest(end_entity.as_ref()).as_slice() != self.expected {
-            return Err(rustls::Error::General("server certificate SHA-256 fingerprint mismatch".into()));
+            return Err(rustls::Error::General(
+                "server certificate SHA-256 fingerprint mismatch".into(),
+            ));
         }
         Ok(ServerCertVerified::assertion())
     }
@@ -106,7 +117,12 @@ impl ServerCertVerifier for Pinned {
         c: &CertificateDer<'_>,
         d: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(m, c, d, &self.provider.signature_verification_algorithms)
+        rustls::crypto::verify_tls12_signature(
+            m,
+            c,
+            d,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn verify_tls13_signature(
@@ -115,10 +131,17 @@ impl ServerCertVerifier for Pinned {
         c: &CertificateDer<'_>,
         d: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(m, c, d, &self.provider.signature_verification_algorithms)
+        rustls::crypto::verify_tls13_signature(
+            m,
+            c,
+            d,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }

@@ -1,65 +1,33 @@
-# MeGaMiNeR-z0-Miner v1.0.1-alpha
+# MeGaMiNeR Z0 Miner 3.1.7
 
-CUDA baseline for Z0 mainnet. No developer fee, tuning or clock controls.
-The [DEV02 mainnet test](BASELINE.md) passed. Native HiveOS installation remains unverified.
+Mine Z0 with NVIDIA CUDA and follow each GPU from its first job to its accepted shares. The Rust terminal dashboard puts pool acknowledgments, clocks, power and temperature beside each device’s hashrate. GPU settings are read-only.
 
-Based on [z0 Network v1.0.0](https://github.com/z0-Network/z0-Miner/tree/f8e739e25091576f234e69983d4efab10f2171db).
-See UPSTREAM.md, LICENSE.upstream and NOTICE for upstream documentation and Apache 2.0 terms.
-MeGaMiNeR adds HiveOS scripts and optional per-device progress counters.
-The CUDA kernels, nonce search and QUIC share protocol are unchanged.
+## Quick start
 
-## Build on Linux x86-64
+1. Choose the HiveOS custom miner or Linux x86-64 archive from the [release page](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases). Download the matching SHA-256 file and verify the archive before extracting it.
+2. On HiveOS, use the [illustrated flight sheet guide](docs/HIVEOS_CONFIGURATION.md). On Linux, open the extracted directory and run the following, replacing the example with your registered Z0 Worker ID and rig name.
 
-With Rust and Cargo installed, run the following from the repository root.
+   ```sh
+   Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig' ./start-miner.sh
+   ```
 
-```sh
-cargo test --release --locked --no-default-features --features cuda
-./package.sh
-(cd dist && sha256sum -c megaminer-z0-1.0.1_alpha.tar.gz.sha256)
-target/release/z0-miner devices
-```
+3. Check that each GPU has its own row, the pool is online and accepted shares increase. Press S for statistics or D for extended GPU information.
 
-## HiveOS custom miner
+![HiveOS configuration fields](docs/hiveos-flight-sheet-v3.1.7.svg)
 
-[Installation archive](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-1.0.1_alpha.tar.gz) · [Flight sheet JSON](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-flight-sheet.json) · [Rollback release](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v1.0.0-alpha)
+## Reading the dashboard
 
-Requires Linux x86-64, glibc 2.34+, NVIDIA driver, NVRTC and builtins,
-Bash, curl, jq, flock and nvidia-smi. Use all visible NVIDIA GPUs in PCI order.
+| Control | Action |
+|---|---|
+| S / P / L | Statistics, pool or activity log |
+| D / left or right arrow | Inspect a GPU or switch devices |
+| G / I / E | Graphs, system information or diagnostic export |
+| C / H | Cycle neon, black and white, and grayscale, or open help |
+| Space / End | Pause activity scrolling or return to live events. Mining continues. |
+| R / Q | Restart or quit after confirmation |
 
-Copy the JSON into Flight Sheets → Import from Clipboard. Select your farm's
-Z0 wallet after import. Keep `%WAL%.%WORKER_NAME%` and `--algorithm Z0`.
-Use a worker name of 1–32 letters, digits, underscores or hyphens.
+MH/s measures local work rate. MH/s/W divides that rate by GPU-reported watts. Compare accepted work over similar periods and pool difficulty when assessing efficiency. Use a wall meter for whole-system energy. Set your electricity rate with `--electricity-cost 0.08` for eight cents per kWh. The default is $0.10/kWh.
 
-| Method | HiveOS wallet value | Extra arguments |
-| --- | --- | --- |
-| Persistent file | `Z0_PLACEHOLDER` | `--algorithm Z0` |
-| Explicit address | `Z0_PLACEHOLDER` | `--algorithm Z0 --z0-address YOUR_FULL_Z0_ADDRESS` |
-| Direct | Full mainnet address | `--algorithm Z0` |
-| Registered | Official pool worker ID starting with `z0w` | `--algorithm Z0` |
+The fixed developer fee uses 2% of active mining time. Statistics show user and developer durations and shares separately. Shares have varying difficulty, so their count ratio will vary. Unavailable sensors display N/A. HiveOS may display zero for an unavailable fan reading.
 
-Replace YOUR_FULL_Z0_ADDRESS with the public payout address. Never use a private key.
-For persistent mode run this once in a HiveOS root Bash shell, then paste the address.
-
-```bash
-(set -eu; umask 077; read -rp 'Full Z0 address: ' a; [[ $a =~ ^z01[a-z0-9]+$ ]]; f=$(mktemp /hive-config/.z0-wallet.XXXXXX); printf '%s\n' "$a" > "$f"; mv -fT "$f" /hive-config/z0-wallet.txt)
-```
-
-The wrapper reads /hive-config/z0-wallet.txt on every start in persistent mode.
-Upgrades replace the miner directory and leave that file in place. Keep the
-flight sheet for explicit addresses and worker IDs. An explicit address takes
-precedence over the file. A conflicting real wallet and explicit address block
-startup. A placeholder without a usable wallet source cannot start mining.
-The official pool must confirm the registration and payout status before launch.
-The rollback version requires a real wallet or registered worker ID in HiveOS.
-
-## Release checks
-
-Run `bash hive/test.sh` after packaging. It uses a temporary installation and
-simulates invalid payouts, pool outages, directory replacement and GPU ordering.
-DEV02 ran all four methods on two RTX 3060 Laptop GPUs against the official pool.
-The file test redirected /hive-config into a temporary directory on Ubuntu.
-The pool recorded 139 shares across four short runs. The last periodic reports
-showed 37, 31, 33 and 33 accepted shares respectively for direct, registered,
-explicit and persistent modes, with zero rejections. HiveOS receives per-GPU
-H/s, total kH/s, PCI bus numbers and accepted/rejected counters. Stale samples
-expire after 60 seconds. No wallet is included in the archive.
+Read the [installation and rollback guide](docs/INSTALLATION.md), [configuration reference](docs/CONFIGURATION.md), and [driver guide](docs/NVIDIA_DRIVERS.md). The packages include the upstream licenses and attribution in LICENSE, LICENSE.upstream, NOTICE, quantus/LICENSE and docs/LICENSE.LACT.

@@ -1,20 +1,22 @@
 {
-  "name": "Z0 MeGaMiNeR v1.0.1-alpha",
+  "name": "Z0 MeGaMiNeR v3.1.7",
   "isFavorite": false,
-  "items": [{
-    "coin": "Z0",
-    "pool_ssl": false,
-    "wal_id": 0,
-    "dpool_ssl": false,
-    "miner": "custom",
-    "miner_alt": "megaminer-z0",
-    "miner_config": {
-      "url": "https://pool.z0.network",
-      "miner": "megaminer-z0",
-      "template": "%WAL%.%WORKER_NAME%",
-      "install_url": "https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v1.0.1-alpha/megaminer-z0-1.0.1_alpha.tar.gz",
-      "user_config": "--algorithm Z0"
-    },
-    "pool_geo": []
-  }]
+  "items": [
+    {
+      "coin": "Z0",
+      "pool_ssl": false,
+      "wal_id": 0,
+      "dpool_ssl": false,
+      "miner": "custom",
+      "miner_alt": "megaminer-z0",
+      "miner_config": {
+        "url": "https://pool.z0.network",
+        "miner": "megaminer-z0",
+        "template": "%WAL%.%WORKER_NAME%",
+        "install_url": "https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.1.7/megaminer-z0-3.1.7.tar.gz",
+        "user_config": "--algorithm Z0"
+      },
+      "pool_geo": []
+    }
+  ]
 }

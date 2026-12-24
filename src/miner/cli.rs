@@ -7,11 +7,11 @@
 //! z0-miner benchmark [--engine all] [--duration 10] [--json]
 //! ```
 
+use super::{fee, monitor, telemetry, ui};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use engine_cpu::MinerEngine;
@@ -22,7 +22,11 @@ use super::engines::{self, Built, EngineChoice, EngineKind, EngineOptions};
 use super::MinerStats;
 
 #[derive(Parser, Debug)]
-#[command(name = "z0-miner", version, about = "z0 QPoW miner: Quantus-compatible work with the z0 commitment in the nonce (CPU, NVIDIA CUDA, wgpu for AMD/Intel/Apple/NVIDIA)")]
+#[command(
+    name = "z0-miner",
+    version,
+    about = "z0 QPoW miner: Quantus-compatible work with the z0 commitment in the nonce (CPU, NVIDIA CUDA, wgpu for AMD/Intel/Apple/NVIDIA)"
+)]
 #[command(args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
@@ -78,6 +82,15 @@ impl EngineArgs {
 
 #[derive(Args, Debug)]
 struct MineArgs {
+    /// Suppress the startup banner.
+    #[arg(long)]
+    no_banner: bool,
+    /// Disable ANSI colors in the banner and dashboard.
+    #[arg(long)]
+    no_color: bool,
+    /// Electricity price in USD per kWh for the System Info estimate (default 0.10, range 0–1000).
+    #[arg(long, env = "Z0_ELECTRICITY_COST_PER_KWH", value_parser = parse_electricity_cost)]
+    electricity_cost: Option<f64>,
     /// Your z0 payout address. The miner registers it with the pool and mines as
     /// `<worker-id>.<rig>`; the pool pays this address in Z0. Not needed with --account.
     #[arg(long, env = "Z0_ADDRESS")]
@@ -102,7 +115,12 @@ struct MineArgs {
     #[arg(long)]
     pool_cert_sha256_file: Option<PathBuf>,
     /// The pool's miner token.
-    #[arg(long, env = "Z0_POOL_TOKEN", hide_env_values = true, conflicts_with = "token_file")]
+    #[arg(
+        long,
+        env = "Z0_POOL_TOKEN",
+        hide_env_values = true,
+        conflicts_with = "token_file"
+    )]
     token: Option<String>,
     /// File with the pool's miner token.
     #[arg(long)]
@@ -124,6 +142,17 @@ struct MineArgs {
     /// Seconds to wait before reconnecting after the pool connection drops (0 = exit instead).
     #[arg(long, default_value = "5")]
     reconnect_secs: u64,
+}
+
+fn parse_electricity_cost(value: &str) -> Result<f64, String> {
+    let cost = value
+        .parse::<f64>()
+        .map_err(|_| "electricity cost must be a number in USD/kWh".to_owned())?;
+    if cost.is_finite() && (0.0..=1000.0).contains(&cost) {
+        Ok(cost)
+    } else {
+        Err("electricity cost must be finite and between 0 and 1000 USD/kWh".to_owned())
+    }
 }
 
 #[derive(Args, Debug)]
@@ -173,7 +202,9 @@ fn engine_list(spec: &str, opts: &EngineOptions) -> anyhow::Result<EngineList> {
         spec.split(',')
             .map(|s| match s.trim().parse::<EngineChoice>() {
                 Ok(EngineChoice::Only(k)) => Ok(k),
-                Ok(EngineChoice::Auto) => Err(anyhow::anyhow!("auto cannot be combined with other engines")),
+                Ok(EngineChoice::Auto) => Err(anyhow::anyhow!(
+                    "auto cannot be combined with other engines"
+                )),
                 Err(e) => Err(anyhow::anyhow!(e)),
             })
             .collect::<anyhow::Result<_>>()?
@@ -211,7 +242,10 @@ struct BenchReport {
 }
 
 fn benchmark(args: BenchArgs) -> anyhow::Result<()> {
-    anyhow::ensure!(args.duration > 0.0 && args.duration.is_finite() && args.warmup >= 0.0, "bad --duration or --warmup");
+    anyhow::ensure!(
+        args.duration > 0.0 && args.duration.is_finite() && args.warmup >= 0.0,
+        "bad --duration or --warmup"
+    );
     let (built, unavailable) = engine_list(&args.engine, &args.engines.options())?;
     let modes = match (args.only_free, args.only_prefix) {
         (true, _) => vec![Mode::Free],
@@ -226,12 +260,19 @@ fn benchmark(args: BenchArgs) -> anyhow::Result<()> {
     };
     let mut results = Vec::new();
     for b in &built {
-        log::info!("benchmarking {} ({} device(s), {} worker(s))", b.kind.as_str(), b.devices.len().max(1), b.workers);
+        log::info!(
+            "benchmarking {} ({} device(s), {} worker(s))",
+            b.kind.as_str(),
+            b.devices.len().max(1),
+            b.workers
+        );
         results.extend(bench::run(b, &opts));
     }
     let mut prefix_cost = Vec::new();
     for free in results.iter().filter(|r| r.mode == Mode::Free) {
-        if let Some(p) = results.iter().find(|r| r.mode == Mode::Prefix && r.engine == free.engine && r.device_index == free.device_index) {
+        if let Some(p) = results.iter().find(|r| {
+            r.mode == Mode::Prefix && r.engine == free.engine && r.device_index == free.device_index
+        }) {
             prefix_cost.push(PrefixCost {
                 engine: free.engine,
                 device_index: free.device_index,
@@ -260,14 +301,39 @@ fn benchmark(args: BenchArgs) -> anyhow::Result<()> {
         println!("{json}");
         return Ok(());
     }
-    println!("{:<6} {:<3} {:<44} {:<7} {:>14} {:>9} {:>7}", "engine", "dev", "device", "mode", "hashrate", "seconds", "shares");
+    println!(
+        "{:<6} {:<3} {:<44} {:<7} {:>14} {:>9} {:>7}",
+        "engine", "dev", "device", "mode", "hashrate", "seconds", "shares"
+    );
     for r in &report.results {
-        let shares = if report.share_difficulty.is_some() { format!("{}/{}", r.shares_valid, r.shares_found) } else { "-".into() };
-        let mode = if r.mode == Mode::Free { "free" } else { "prefix" };
-        println!("{:<6} {:<3} {:<44} {:<7} {:>14} {:>9.2} {:>7}", r.engine.as_str(), r.device_index, r.device, mode, r.hashrate_text, r.seconds, shares);
+        let shares = if report.share_difficulty.is_some() {
+            format!("{}/{}", r.shares_valid, r.shares_found)
+        } else {
+            "-".into()
+        };
+        let mode = if r.mode == Mode::Free {
+            "free"
+        } else {
+            "prefix"
+        };
+        println!(
+            "{:<6} {:<3} {:<44} {:<7} {:>14} {:>9.2} {:>7}",
+            r.engine.as_str(),
+            r.device_index,
+            r.device,
+            mode,
+            r.hashrate_text,
+            r.seconds,
+            shares
+        );
     }
     for c in &report.prefix_cost {
-        println!("{} device {}: z0 prefix / free nonce = {:.3}", c.engine.as_str(), c.device_index, c.ratio);
+        println!(
+            "{} device {}: z0 prefix / free nonce = {:.3}",
+            c.engine.as_str(),
+            c.device_index,
+            c.ratio
+        );
     }
     for (kind, why) in &report.unavailable {
         println!("{} not measured: {why}", kind.as_str());
@@ -281,9 +347,21 @@ fn devices(json: bool) -> anyhow::Result<()> {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
-    println!("{:<6} {:<5} {:<8} {:<14} {:<8} name", "engine", "index", "backend", "type", "default");
+    println!(
+        "{:<6} {:<5} {:<8} {:<14} {:<8} name",
+        "engine", "index", "backend", "type", "default"
+    );
     for d in &report.devices {
-        println!("{:<6} {:<5} {:<8} {:<14} {:<8} {}  {}", d.engine.as_str(), d.index, d.backend, d.kind, if d.default { "yes" } else { "no" }, d.name, d.detail);
+        println!(
+            "{:<6} {:<5} {:<8} {:<14} {:<8} {}  {}",
+            d.engine.as_str(),
+            d.index,
+            d.backend,
+            d.kind,
+            if d.default { "yes" } else { "no" },
+            d.name,
+            d.detail
+        );
     }
     for (kind, why) in &report.unavailable {
         println!("{} unavailable: {why}", kind.as_str());
@@ -295,7 +373,10 @@ fn devices(json: bool) -> anyhow::Result<()> {
 fn secret(value: &Option<String>, file: &Option<PathBuf>, what: &str) -> anyhow::Result<String> {
     match (value, file) {
         (Some(v), _) => Ok(v.trim().to_string()),
-        (None, Some(f)) => Ok(std::fs::read_to_string(f).map_err(|e| anyhow::anyhow!("{what}: cannot read {}: {e}", f.display()))?.trim().to_string()),
+        (None, Some(f)) => Ok(std::fs::read_to_string(f)
+            .map_err(|e| anyhow::anyhow!("{what}: cannot read {}: {e}", f.display()))?
+            .trim()
+            .to_string()),
         (None, None) => anyhow::bail!("{what} is required (see --help)"),
     }
 }
@@ -325,7 +406,10 @@ async fn resolve(pool: &str) -> anyhow::Result<SocketAddr> {
     if let Ok(a) = pool.parse() {
         return Ok(a);
     }
-    tokio::net::lookup_host(pool).await?.next().ok_or_else(|| anyhow::anyhow!("pool address {pool} did not resolve"))
+    tokio::net::lookup_host(pool)
+        .await?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("pool address {pool} did not resolve"))
 }
 
 /// Where to mine and as whom: flags first, the rest from the pool's website.
@@ -339,8 +423,18 @@ struct Endpoint {
 
 fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
     use super::endpoint as ep;
-    let given = |v: &Option<String>, f: &Option<PathBuf>, what: &str| if v.is_some() || f.is_some() { secret(v, f, what).map(Some) } else { Ok(None) };
-    let mut fingerprint = given(&args.pool_cert_sha256, &args.pool_cert_sha256_file, "--pool-cert-sha256-file")?;
+    let given = |v: &Option<String>, f: &Option<PathBuf>, what: &str| {
+        if v.is_some() || f.is_some() {
+            secret(v, f, what).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    let mut fingerprint = given(
+        &args.pool_cert_sha256,
+        &args.pool_cert_sha256_file,
+        "--pool-cert-sha256-file",
+    )?;
     let mut token = given(&args.token, &args.token_file, "--token-file")?;
     let mut pool = args.pool.clone();
     let site = args.pool_site.clone().or_else(|| args.network.pool_site());
@@ -359,7 +453,11 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
         match ep::fetch_lane(s, "qpow") {
             Ok(lane) => {
                 if !lane.network.is_empty() && lane.network != args.network.name() {
-                    anyhow::bail!("{s} runs {}, not {} (pass --network)", lane.network, args.network.name());
+                    anyhow::bail!(
+                        "{s} runs {}, not {} (pass --network)",
+                        lane.network,
+                        args.network.name()
+                    );
                 }
                 pool = pool.or(Some(lane.address()));
                 fingerprint = fingerprint.or(lane.cert_sha256);
@@ -372,22 +470,81 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
         }
     }
     let fingerprint = fingerprint.ok_or_else(|| anyhow::anyhow!("the pool certificate pin is unknown: pass --pool-cert-sha256 (shown on the pool's start page)"))?;
-    let token = token.ok_or_else(|| anyhow::anyhow!("the pool token is unknown: pass --token (shown on the pool's start page)"))?;
+    let token = token.ok_or_else(|| {
+        anyhow::anyhow!("the pool token is unknown: pass --token (shown on the pool's start page)")
+    })?;
     let pool = pool.ok_or_else(|| anyhow::anyhow!("no pool address: pass --pool host:port"))?;
     let account = match (&args.account, &args.address) {
         (Some(a), _) => a.clone(),
         (None, Some(addr)) => {
-            let s = site.as_deref().ok_or_else(|| anyhow::anyhow!("registering --address needs the pool website: pass --pool-site"))?;
+            let s = site.as_deref().ok_or_else(|| {
+                anyhow::anyhow!("registering --address needs the pool website: pass --pool-site")
+            })?;
             ep::username(&ep::register(s, addr)?, &args.rig)
         }
         (None, None) => unreachable!("checked above"),
     };
-    Ok(Endpoint { pool, fingerprint, token, account, site })
+    Ok(Endpoint {
+        pool,
+        fingerprint,
+        token,
+        account,
+        site,
+    })
 }
 
 fn mine(args: MineArgs) -> anyhow::Result<()> {
-    let Endpoint { pool, fingerprint, token, account, site } = endpoint(&args)?;
-    log::info!("{}", super::endpoint::first_run_message(args.network, site.as_deref(), &pool, &account, args.address.as_deref()));
+    if args.no_color {
+        std::env::set_var("Z0_COLOR", "mono");
+    }
+    if let Some(cost) = args.electricity_cost {
+        // Clap resolves explicit CLI values ahead of the compatible environment setting.
+        std::env::set_var("Z0_ELECTRICITY_COST_PER_KWH", cost.to_string());
+    }
+    std::env::set_var("CUDA_DEVICE_ORDER", "PCI_BUS_ID");
+    let Endpoint {
+        pool,
+        fingerprint,
+        token,
+        account,
+        site,
+    } = endpoint(&args)?;
+    let mainnet = args.network == super::endpoint::Network::Main;
+    if mainnet {
+        anyhow::ensure!(
+            site.as_deref() == Some("https://pool.z0.network")
+                && pool.starts_with("mine.z0.network:")
+                && !pool.ends_with(":7070")
+                && !pool.ends_with(":7077"),
+            "use the official QPoW endpoint"
+        );
+    }
+    eprintln!(
+        "MeGaMiNeR {} | QPoW | {} | {pool}",
+        env!("CARGO_PKG_VERSION"),
+        if mainnet {
+            "2% developer active mining time"
+        } else {
+            "non-mainnet fee inactive"
+        }
+    );
+    let dev = if mainnet {
+        fee::Schedule::register(&account)
+            .map_err(|e| e.to_string())
+            .ok()
+    } else {
+        None
+    };
+    let columns = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(80);
+    let _ = super::banner::write(
+        &mut std::io::stderr().lock(),
+        columns,
+        args.no_banner,
+        args.no_color,
+    );
     // Engines start before the async runtime: GPU initialisation blocks.
     let built = mining_engines(&args)?;
     let mut threads: Vec<Arc<dyn MinerEngine>> = Vec::new();
@@ -395,76 +552,128 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
         if b.devices.is_empty() {
             log::info!("engine {}: {} worker thread(s)", b.kind.as_str(), b.workers);
         } else {
-            log::info!("engine {}: {} (batch {} nonces)", b.kind.as_str(), b.devices.join(", "), b.batch);
+            log::info!(
+                "engine {}: {} (batch {} nonces)",
+                b.kind.as_str(),
+                b.devices.join(", "),
+                b.batch
+            );
         }
         threads.extend((0..b.workers).map(|_| b.engine.clone()));
     }
     anyhow::ensure!(!threads.is_empty(), "no workers");
 
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let cuda_count = built
+        .iter()
+        .filter(|b| b.kind == EngineKind::Cuda)
+        .map(|b| b.workers)
+        .sum::<usize>();
+    let device_pci = built
+        .iter()
+        .find(|engine| engine.kind == EngineKind::Cuda)
+        .map(|engine| engine.device_pci.clone())
+        .unwrap_or_default();
+    let mut counters = MinerStats::default();
+    counters
+        .hive_hashes
+        .resize_with(cuda_count, Default::default);
+    let stats = Arc::new(counters);
+    monitor::init(
+        &pool,
+        &account,
+        cuda_count,
+        built
+            .iter()
+            .map(|b| b.kind.as_str())
+            .collect::<Vec<_>>()
+            .join("+"),
+        mainnet,
+    );
+    ui::start();
+    monitor::logger();
+    log::info!(
+        "MeGaMiNeR {} QPoW {pool} | {}",
+        env!("CARGO_PKG_VERSION"),
+        if mainnet {
+            "2% developer mining time"
+        } else {
+            "fee inactive"
+        }
+    );
+    telemetry::start(stats.clone(), device_pci);
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
     rt.block_on(async move {
-        // MeGaMiNeR modification: optional HiveOS telemetry for CUDA-only runs.
-        let mut counters = MinerStats::default();
-        if std::env::var_os("Z0_HIVE").is_some() {
-            counters.hive_hashes.resize_with(threads.len(), Default::default);
-        }
-        let stats = Arc::new(counters);
-        {
-            let stats = stats.clone();
-            tokio::spawn(async move {
-                let mut previous = vec![0u64; stats.hive_hashes.len()];
-                let (mut last, mut t) = (0u64, Instant::now());
-                let (t0, mut first) = (Instant::now(), None);
-                loop {
-                    tokio::time::sleep(Duration::from_secs(10)).await;
-                    let h = stats.hashes.load(Ordering::Relaxed);
-                    let seconds = t.elapsed().as_secs_f64();
-                    let rate = (h - last) as f64 / seconds;
-                    if !previous.is_empty() {
-                        let hs: Vec<_> = stats.hive_hashes.iter().zip(&mut previous).map(|(counter, old)| {
-                            let current = counter.load(Ordering::Relaxed);
-                            let delta = current - *old;
-                            *old = current;
-                            delta as f64 / seconds
-                        }).collect();
-                        println!("Z0_HIVE {}", serde_json::json!({
-                            "hs": hs, "uptime": t0.elapsed().as_secs(),
-                            "timestamp": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
-                            "ar": [stats.shares_accepted.load(Ordering::Relaxed), stats.shares_rejected.load(Ordering::Relaxed)]
-                        }));
-                    }
-                    (last, t) = (h, Instant::now());
-                    // Average since the first interval with work (skips the connect time).
-                    let (h0, since) = *first.get_or_insert((h, Instant::now()));
-                    let avg = if h > h0 { (h - h0) as f64 / since.elapsed().as_secs_f64().max(1e-9) } else { rate };
-                    log::info!(
-                        "{} (avg {}, up {}s) | shares sent {} ok {} bad {} | quantus blocks {} | z0 blocks {}",
-                        pow_core::format_hashrate(rate),
-                        pow_core::format_hashrate(avg),
-                        t0.elapsed().as_secs(),
-                        stats.shares_sent.load(Ordering::Relaxed),
-                        stats.shares_accepted.load(Ordering::Relaxed),
-                        stats.shares_rejected.load(Ordering::Relaxed),
-                        stats.quantus_blocks.load(Ordering::Relaxed),
-                        stats.z0_blocks.load(Ordering::Relaxed),
-                    );
-                }
-            });
-        }
         let mut workers = super::Workers::spawn(threads, stats.clone());
+        if mainnet {
+            workers.fee = fee::Schedule::new(&account)?;
+            workers.fee.account = dev;
+            if workers.fee.account.is_none() {
+                log::warn!("Developer registration unavailable; mining for user until retry");
+                workers.fee.failed();
+                workers.fee.account = Some(String::new());
+            }
+        }
         loop {
+            workers.fee.begin();
+            let is_dev = workers.fee.dev;
+            if is_dev && workers.fee.account.as_deref() == Some("") {
+                let user = account.clone();
+                match tokio::task::spawn_blocking(move || fee::Schedule::register(&user)).await? {
+                    Ok(name) => workers.fee.account = Some(name),
+                    Err(e) => {
+                        workers.fee.failed();
+                        log::warn!("Developer unavailable: {e}");
+                        continue;
+                    }
+                }
+            }
+            let current = if is_dev {
+                workers.fee.account.clone().unwrap()
+            } else {
+                account.clone()
+            };
+            log::info!(
+                "{} session connecting {pool} as {current}",
+                if is_dev { "DEVELOPER 2%" } else { "USER 98%" }
+            );
             let result = match resolve(&pool).await {
                 Ok(addr) => {
-                    log::info!("connecting to pool {addr} as {account}");
-                    super::run_with(&mut workers, addr, &fingerprint, &token, &account, stats.clone()).await
+                    super::run_with(
+                        &mut workers,
+                        addr,
+                        &fingerprint,
+                        &token,
+                        &current,
+                        stats.clone(),
+                    )
+                    .await
                 }
                 Err(e) => Err(e),
             };
-            let err = result.err().map(|e| e.to_string()).unwrap_or_else(|| "connection closed".into());
+            if workers.fee.changed {
+                log::info!("Session complete, switching accounts");
+                continue;
+            }
+            if is_dev {
+                log::warn!(
+                    "Developer connection interrupted: {result:?}. Restoring user immediately"
+                );
+                workers.fee.failed();
+                continue;
+            }
+            let err = result
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "connection closed".into());
             if args.reconnect_secs == 0 {
                 anyhow::bail!("pool connection ended: {err}");
             }
-            log::warn!("pool connection ended: {err}; retrying in {}s", args.reconnect_secs);
+            log::warn!(
+                "pool connection ended: {err}; retrying in {}s",
+                args.reconnect_secs
+            );
             tokio::time::sleep(Duration::from_secs(args.reconnect_secs)).await;
         }
     })
@@ -474,8 +683,13 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
 pub fn main() -> anyhow::Result<()> {
     // The upstream engines log every search call at info level; keep them to warnings unless
     // RUST_LOG says otherwise.
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,cuda_engine=warn,gpu_engine=warn")).init();
     let cli = Cli::parse();
+    if cli.command.is_some() {
+        env_logger::Builder::from_env(
+            env_logger::Env::default().default_filter_or("info,cuda_engine=warn,gpu_engine=warn"),
+        )
+        .init();
+    }
     match cli.command {
         Some(Command::Devices { json }) => devices(json),
         Some(Command::Benchmark(args)) => benchmark(args),
@@ -490,17 +704,102 @@ mod tests {
     #[test]
     fn legacy_and_new_command_lines_parse() {
         // The dev service's command line (before --engine existed).
-        let c = Cli::try_parse_from(["z0-miner", "--pool-cert-sha256-file", "c", "--token-file", "t", "--account", "a", "--cpu-workers", "1"]).unwrap();
-        assert!(c.command.is_none() && c.mine.engine.is_none() && c.mine.engines.cpu_workers == Some(1));
-        let c = Cli::try_parse_from(["z0-miner", "--pool-cert-sha256-file", "c", "--token-file", "t", "--cuda-workers", "1", "--cuda-batch", "4194304"]).unwrap();
-        assert_eq!((c.mine.cuda_workers, c.mine.engines.gpu_batch), (1, Some(4194304)));
-        let c = Cli::try_parse_from(["z0-miner", "--pool", "pool.example:9933", "--pool-cert-sha256", "ab", "--token", "t", "--engine", "wgpu", "--devices", "0,2"]).unwrap();
+        let c = Cli::try_parse_from([
+            "z0-miner",
+            "--pool-cert-sha256-file",
+            "c",
+            "--token-file",
+            "t",
+            "--account",
+            "a",
+            "--cpu-workers",
+            "1",
+        ])
+        .unwrap();
+        assert!(
+            c.command.is_none() && c.mine.engine.is_none() && c.mine.engines.cpu_workers == Some(1)
+        );
+        let c = Cli::try_parse_from([
+            "z0-miner",
+            "--pool-cert-sha256-file",
+            "c",
+            "--token-file",
+            "t",
+            "--cuda-workers",
+            "1",
+            "--cuda-batch",
+            "4194304",
+        ])
+        .unwrap();
+        assert_eq!(
+            (c.mine.cuda_workers, c.mine.engines.gpu_batch),
+            (1, Some(4194304))
+        );
+        let c = Cli::try_parse_from([
+            "z0-miner",
+            "--pool",
+            "pool.example:9933",
+            "--pool-cert-sha256",
+            "ab",
+            "--token",
+            "t",
+            "--engine",
+            "wgpu",
+            "--devices",
+            "0,2",
+        ])
+        .unwrap();
         assert_eq!(c.mine.engine, Some(EngineChoice::Only(EngineKind::Wgpu)));
         assert_eq!(c.mine.engines.devices, Some(vec![0, 2]));
-        let c = Cli::try_parse_from(["z0-miner", "benchmark", "--engine", "cpu,wgpu", "--duration", "3", "--json"]).unwrap();
-        assert!(matches!(c.command, Some(Command::Benchmark(ref b)) if b.json && b.engine == "cpu,wgpu"));
-        assert!(matches!(Cli::try_parse_from(["z0-miner", "devices"]).unwrap().command, Some(Command::Devices { json: false })));
+        let c = Cli::try_parse_from([
+            "z0-miner",
+            "benchmark",
+            "--engine",
+            "cpu,wgpu",
+            "--duration",
+            "3",
+            "--json",
+        ])
+        .unwrap();
+        assert!(
+            matches!(c.command, Some(Command::Benchmark(ref b)) if b.json && b.engine == "cpu,wgpu")
+        );
+        assert!(matches!(
+            Cli::try_parse_from(["z0-miner", "devices"])
+                .unwrap()
+                .command,
+            Some(Command::Devices { json: false })
+        ));
         assert!(Cli::try_parse_from(["z0-miner", "--engine", "opencl"]).is_err());
+        let c = Cli::try_parse_from([
+            "z0-miner",
+            "--no-banner",
+            "--no-color",
+            "--address",
+            "z01fixture",
+        ])
+        .unwrap();
+        assert!(c.mine.no_banner && c.mine.no_color);
+    }
+
+    #[test]
+    fn electricity_cost_argument_validates_and_parses() {
+        assert_eq!(parse_electricity_cost("0").unwrap(), 0.0);
+        assert_eq!(parse_electricity_cost("0.08").unwrap(), 0.08);
+        assert_eq!(parse_electricity_cost("1000").unwrap(), 1000.0);
+        for invalid in ["-0.01", "NaN", "inf", "1e999", "1000.01", "eight"] {
+            assert!(parse_electricity_cost(invalid).is_err(), "{invalid}");
+        }
+
+        let cli = Cli::try_parse_from([
+            "z0-miner",
+            "--account",
+            "worker.rig",
+            "--electricity-cost",
+            "0.08",
+        ])
+        .unwrap();
+        assert_eq!(cli.mine.electricity_cost, Some(0.08));
     }
 
     #[test]
@@ -508,21 +807,52 @@ mod tests {
         use crate::miner::endpoint::Network;
         // Out of the box: mainnet, the pool website decides the lane.
         let c = Cli::try_parse_from(["z0-miner", "--address", "z01abc"]).unwrap();
-        assert_eq!((c.mine.network, c.mine.pool.as_deref(), c.mine.rig.as_str()), (Network::Main, None, "rig1"));
-        assert!(Cli::try_parse_from(["z0-miner", "--address", "z01abc", "--account", "w.r"]).is_err());
+        assert_eq!(
+            (c.mine.network, c.mine.pool.as_deref(), c.mine.rig.as_str()),
+            (Network::Main, None, "rig1")
+        );
+        assert!(
+            Cli::try_parse_from(["z0-miner", "--address", "z01abc", "--account", "w.r"]).is_err()
+        );
         // No payout address and no account: a clear message, nothing contacted.
         let c = Cli::try_parse_from(["z0-miner"]).unwrap();
         let e = endpoint(&c.mine).err().unwrap().to_string();
-        assert!(e.contains("--address") && e.contains("z01") && e.contains("pool.z0.network"), "{e}");
+        assert!(
+            e.contains("--address") && e.contains("z01") && e.contains("pool.z0.network"),
+            "{e}"
+        );
         // An address of another network is refused before any request.
         let c = Cli::try_parse_from(["z0-miner", "--address", "z0dev1abc"]).unwrap();
         assert!(endpoint(&c.mine).is_err());
         // Everything given: no website needed (the lab and operator command lines).
-        let c = Cli::try_parse_from(["z0-miner", "--pool", "127.0.0.1:9933", "--pool-cert-sha256", "ab", "--token", "t", "--account", "w.cpu"]).unwrap();
+        let c = Cli::try_parse_from([
+            "z0-miner",
+            "--pool",
+            "127.0.0.1:9933",
+            "--pool-cert-sha256",
+            "ab",
+            "--token",
+            "t",
+            "--account",
+            "w.cpu",
+        ])
+        .unwrap();
         let e = endpoint(&c.mine).unwrap();
-        assert_eq!((e.pool.as_str(), e.fingerprint.as_str(), e.token.as_str(), e.account.as_str()), ("127.0.0.1:9933", "ab", "t", "w.cpu"));
+        assert_eq!(
+            (
+                e.pool.as_str(),
+                e.fingerprint.as_str(),
+                e.token.as_str(),
+                e.account.as_str()
+            ),
+            ("127.0.0.1:9933", "ab", "t", "w.cpu")
+        );
         // Test network: no public pool yet, so the flags are required.
         let c = Cli::try_parse_from(["z0-miner", "--network", "test", "--account", "w.r"]).unwrap();
-        assert!(endpoint(&c.mine).err().unwrap().to_string().contains("no default pool"));
+        assert!(endpoint(&c.mine)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("no default pool"));
     }
 }

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="920" viewBox="0 0 1120 920" role="img" aria-labelledby="title desc">
+  <title id="title">HiveOS MeGaMiNeR Z0 flight sheet example</title>
+  <desc id="desc">Illustrated HiveOS flight sheet form showing the Z0 coin, registered worker wallet, custom miner, pool discovery URL, miner archive URL, worker template, and extra arguments.</desc>
+  <rect width="1120" height="920" fill="#f1f3f5"/>
+  <rect x="0" y="0" width="1120" height="64" fill="#171b22"/>
+  <text x="34" y="41" fill="#f5f7fa" font-family="Arial,sans-serif" font-size="22" font-weight="700">HIVE OS</text>
+  <text x="144" y="41" fill="#bbc4d0" font-family="Arial,sans-serif" font-size="16">Farm  /  Flight Sheets  /  Add Flight Sheet</text>
+  <rect x="50" y="94" width="1020" height="778" rx="10" fill="#fff" stroke="#d8dee6"/>
+  <text x="82" y="142" fill="#202a35" font-family="Arial,sans-serif" font-size="26" font-weight="700">Create Flight Sheet</text>
+  <text x="82" y="174" fill="#687584" font-family="Arial,sans-serif" font-size="15">Production example for MeGaMiNeR Z0 Miner v3.1.7</text>
+  <line x1="82" y1="194" x2="1038" y2="194" stroke="#e6eaf0"/>
+
+  <text x="82" y="230" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">COIN</text>
+  <rect x="82" y="244" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="102" y="277" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Z0</text>
+  <text x="500" y="277" fill="#718092" font-family="Arial,sans-serif" font-size="17">▾</text>
+  <text x="570" y="230" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">FLIGHT SHEET NAME</text>
+  <rect x="570" y="244" width="468" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="590" y="277" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Z0 MeGaMiNeR v3.1.7</text>
+
+  <text x="82" y="337" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">WALLET / WORKER ID</text>
+  <rect x="82" y="351" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="102" y="384" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Your registered Z0 Worker ID</text>
+  <text x="82" y="425" fill="#687584" font-family="Arial,sans-serif" font-size="13">Use your registered Z0 Worker ID in the wallet field.</text>
+  <text x="570" y="337" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">POOL</text>
+  <rect x="570" y="351" width="468" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="590" y="384" fill="#202a35" font-family="Arial,sans-serif" font-size="17">https://pool.z0.network</text>
+  <text x="570" y="425" fill="#687584" font-family="Arial,sans-serif" font-size="13">Pass: leave blank. Hash algorithm: leave unselected.</text>
+
+  <text x="82" y="477" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">MINER</text>
+  <rect x="82" y="491" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="102" y="524" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Custom</text>
+  <text x="500" y="524" fill="#718092" font-family="Arial,sans-serif" font-size="17">▾</text>
+  <text x="570" y="477" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">CUSTOM MINER</text>
+  <rect x="570" y="491" width="468" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="590" y="524" fill="#202a35" font-family="Arial,sans-serif" font-size="17">megaminer-z0</text>
+
+  <text x="82" y="591" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">INSTALL URL</text>
+  <rect x="82" y="605" width="956" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="102" y="638" fill="#202a35" font-family="Arial,sans-serif" font-size="14">https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.1.7/megaminer-z0-3.1.7.tar.gz</text>
+
+  <text x="82" y="705" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">WALLET / WORKER TEMPLATE</text>
+  <rect x="82" y="719" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="102" y="752" fill="#202a35" font-family="Arial,sans-serif" font-size="17">%WAL%.%WORKER_NAME%</text>
+  <text x="570" y="705" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">EXTRA CONFIG ARGUMENTS</text>
+  <rect x="570" y="719" width="468" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
+  <text x="590" y="752" fill="#202a35" font-family="Arial,sans-serif" font-size="13">--algorithm Z0</text>
+
+  <rect x="82" y="812" width="164" height="42" rx="5" fill="#2f80ed"/>
+  <text x="164" y="839" fill="#fff" font-family="Arial,sans-serif" font-size="15" font-weight="700" text-anchor="middle">Save Flight Sheet</text>
+  <text x="272" y="839" fill="#687584" font-family="Arial,sans-serif" font-size="13">Use --electricity-cost 0.08 to override the default rate.</text>
+</svg>

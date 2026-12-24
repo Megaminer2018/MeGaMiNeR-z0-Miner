@@ -37,6 +37,7 @@ struct CudaDevice {
     ctx: Arc<CudaContext>,
     module: Arc<CudaModule>,
     name: String,
+    pci_bus_id: String,
 }
 
 struct WorkerBuffers {
@@ -121,6 +122,18 @@ impl CudaEngine {
             let name = ctx
                 .name()
                 .unwrap_or_else(|_| format!("cuda-device-{ordinal}"));
+            let pci_bus_id = format!(
+                "{:08x}:{:02x}:{:02x}.0",
+                ctx.attribute(
+                    cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID
+                )?,
+                ctx.attribute(
+                    cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_BUS_ID
+                )?,
+                ctx.attribute(
+                    cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID
+                )?,
+            );
             let (major, minor) = ctx.compute_capability().map_err(|e| {
                 format!("Failed to query compute capability of CUDA device {ordinal}: {e}")
             })?;
@@ -159,7 +172,12 @@ impl CudaEngine {
                     "mining_main spills {local} bytes per thread to local memory on {name}"
                 );
             }
-            devices.push(Arc::new(CudaDevice { ctx, module, name }));
+            devices.push(Arc::new(CudaDevice {
+                ctx,
+                module,
+                name,
+                pci_bus_id,
+            }));
         }
 
         log::info!(
@@ -184,6 +202,11 @@ impl CudaEngine {
     /// z0: names of the devices in worker-assignment order.
     pub fn device_names(&self) -> Vec<String> {
         self.devices.iter().map(|d| d.name.clone()).collect()
+    }
+
+    /// PCI identity in CUDA worker order, for joining worker accounting to NVML/NVIDIA tools.
+    pub fn device_pci_bus_ids(&self) -> Vec<String> {
+        self.devices.iter().map(|d| d.pci_bus_id.clone()).collect()
     }
 
     pub fn clear_worker_resources() {
@@ -1075,7 +1098,6 @@ mod tests {
         CudaEngine::clear_worker_resources();
     }
 }
-
 
 // MeGaMiNeR modification: read-only access for per-device HiveOS counters.
 pub fn hive_device_index() -> Option<usize> {

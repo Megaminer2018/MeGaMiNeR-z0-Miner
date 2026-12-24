@@ -119,18 +119,27 @@ impl Lane {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).user_agent(concat!("z0-miner/", env!("CARGO_PKG_VERSION"))).build()
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("z0-miner/", env!("CARGO_PKG_VERSION")))
+        .build()
 }
 
 fn body(r: Result<ureq::Response, ureq::Error>, url: &str) -> anyhow::Result<Value> {
     let (ok, text) = match r {
         Ok(r) => (true, r.into_string()?),
-        Err(ureq::Error::Status(code, r)) => (false, format!("HTTP {code}: {}", r.into_string().unwrap_or_default())),
+        Err(ureq::Error::Status(code, r)) => (
+            false,
+            format!("HTTP {code}: {}", r.into_string().unwrap_or_default()),
+        ),
         Err(e) => anyhow::bail!("{url}: {e}"),
     };
     let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"error": text}));
     if !ok {
-        anyhow::bail!("{url}: {}", v["error"].as_str().map(str::to_string).unwrap_or(text));
+        anyhow::bail!(
+            "{url}: {}",
+            v["error"].as_str().map(str::to_string).unwrap_or(text)
+        );
     }
     Ok(v)
 }
@@ -141,9 +150,22 @@ pub fn lane_from_config(cfg: &Value, algo: &str) -> anyhow::Result<Lane> {
         .as_array()
         .and_then(|a| a.iter().find(|l| l["algo"] == algo))
         .ok_or_else(|| anyhow::anyhow!("the pool lists no {algo} lane"))?;
-    let host = lane["host"].as_str().filter(|h| !h.is_empty()).ok_or_else(|| anyhow::anyhow!("the pool's {algo} lane has no host"))?;
-    let port = lane["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).ok_or_else(|| anyhow::anyhow!("the pool's {algo} lane has no port"))?;
-    let s = |k: &str| lane[k].as_str().map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+    let host = lane["host"]
+        .as_str()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("the pool's {algo} lane has no host"))?;
+    let port = lane["port"]
+        .as_u64()
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|p| *p > 0)
+        .ok_or_else(|| anyhow::anyhow!("the pool's {algo} lane has no port"))?;
+    let s = |k: &str| {
+        lane[k]
+            .as_str()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+    };
     Ok(Lane {
         host: host.to_string(),
         port,
@@ -163,31 +185,59 @@ pub fn fetch_lane(site: &str, algo: &str) -> anyhow::Result<Lane> {
 /// Register `address` with the pool: its worker id (the same address gets the same id back).
 pub fn register(site: &str, address: &str) -> anyhow::Result<String> {
     let url = format!("{}/api/register", site.trim_end_matches('/'));
-    let v = body(agent().post(&url).set("Content-Type", "application/json").send_string(&json!({"address": address}).to_string()), &url)?;
-    v["worker_id"].as_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{url}: no worker_id in the answer"))
+    let v = body(
+        agent()
+            .post(&url)
+            .set("Content-Type", "application/json")
+            .send_string(&json!({"address": address}).to_string()),
+        &url,
+    )?;
+    v["worker_id"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| anyhow::anyhow!("{url}: no worker_id in the answer"))
 }
 
 /// A worker name is `<worker-id>.<rig>`: the rig part keeps to what Stratum usernames allow.
 pub fn username(worker_id: &str, rig: &str) -> String {
-    let rig: String = rig.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(32).collect();
-    format!("{worker_id}.{}", if rig.is_empty() { DEFAULT_RIG } else { &rig })
+    let rig: String = rig
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(32)
+        .collect();
+    format!(
+        "{worker_id}.{}",
+        if rig.is_empty() { DEFAULT_RIG } else { &rig }
+    )
 }
 
 /// Cheap check before asking the pool: the address belongs to `network`.
 pub fn check_address(network: Network, address: &str) -> anyhow::Result<()> {
     let prefix = network.address_prefix();
     // `z01` is also the start of nothing else: test and dev addresses are `z0t1` and `z0dev1`.
-    anyhow::ensure!(address.starts_with(prefix), "`{address}` is not a {} address (they start with {prefix})", network.name());
+    anyhow::ensure!(
+        address.starts_with(prefix),
+        "`{address}` is not a {} address (they start with {prefix})",
+        network.name()
+    );
     Ok(())
 }
 
 /// What a miner prints at start: where it mines and who is paid.
-pub fn first_run_message(network: Network, site: Option<&str>, lane: &str, user: &str, address: Option<&str>) -> String {
+pub fn first_run_message(
+    network: Network,
+    site: Option<&str>,
+    lane: &str,
+    user: &str,
+    address: Option<&str>,
+) -> String {
     let site = site.unwrap_or("(no pool website)");
     let worker = user.split('.').next().unwrap_or(user);
     let payout = match address {
         Some(a) => format!("payout address {a} (registered as worker {worker})"),
-        None => format!("payout: the z0 address registered for worker {worker} (look it up on {site})"),
+        None => {
+            format!("payout: the z0 address registered for worker {worker} (look it up on {site})")
+        }
     };
     format!("network {}, pool {site}, lane {lane}, worker {user}; {payout}. Rewards are paid in Z0 after maturity.", network.name())
 }
@@ -198,10 +248,22 @@ mod tests {
 
     #[test]
     fn defaults() {
-        assert_eq!(Network::Main.pool_site().unwrap(), format!("https://{MAINNET_POOL_HOST}"));
-        assert_eq!(Network::Main.fallback_lane("qpow").unwrap(), "mine.z0.network:7777");
-        assert_eq!(Network::Main.fallback_lane("sha256d").unwrap(), "mine.z0.network:7070");
-        assert_eq!(Network::Dev.fallback_lane("scrypt").unwrap(), "127.0.0.1:7077");
+        assert_eq!(
+            Network::Main.pool_site().unwrap(),
+            format!("https://{MAINNET_POOL_HOST}")
+        );
+        assert_eq!(
+            Network::Main.fallback_lane("qpow").unwrap(),
+            "mine.z0.network:7777"
+        );
+        assert_eq!(
+            Network::Main.fallback_lane("sha256d").unwrap(),
+            "mine.z0.network:7070"
+        );
+        assert_eq!(
+            Network::Dev.fallback_lane("scrypt").unwrap(),
+            "127.0.0.1:7077"
+        );
         assert!(Network::Test.pool_site().is_none());
         assert_eq!("mainnet".parse::<Network>().unwrap(), Network::Main);
         assert!("x".parse::<Network>().is_err());
@@ -218,11 +280,35 @@ mod tests {
             {"algo": "sha256d", "host": "mine.example", "port": 3333, "protocol": "Stratum v1 (TCP)"},
             {"algo": "qpow", "host": "mine.example", "port": 9933, "cert_sha256": "ab12", "token": "t0k"}]});
         let q = lane_from_config(&cfg, "qpow").unwrap();
-        assert_eq!((q.address(), q.cert_sha256.as_deref(), q.token.as_deref(), q.network.as_str()), ("mine.example:9933".into(), Some("ab12"), Some("t0k"), "z0-main"));
+        assert_eq!(
+            (
+                q.address(),
+                q.cert_sha256.as_deref(),
+                q.token.as_deref(),
+                q.network.as_str()
+            ),
+            (
+                "mine.example:9933".into(),
+                Some("ab12"),
+                Some("t0k"),
+                "z0-main"
+            )
+        );
         let s = lane_from_config(&cfg, "sha256d").unwrap();
-        assert_eq!((s.address(), s.cert_sha256), ("mine.example:3333".into(), None));
+        assert_eq!(
+            (s.address(), s.cert_sha256),
+            ("mine.example:3333".into(), None)
+        );
         assert!(lane_from_config(&cfg, "scrypt").is_err());
-        let msg = first_run_message(Network::Main, Some("https://pool.example"), "mine.example:9933", "z0abc.rig1", Some("z01xyz"));
-        assert!(msg.contains("z01xyz") && msg.contains("z0-main") && msg.contains("mine.example:9933"));
+        let msg = first_run_message(
+            Network::Main,
+            Some("https://pool.example"),
+            "mine.example:9933",
+            "z0abc.rig1",
+            Some("z01xyz"),
+        );
+        assert!(
+            msg.contains("z01xyz") && msg.contains("z0-main") && msg.contains("mine.example:9933")
+        );
     }
 }

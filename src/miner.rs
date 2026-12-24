@@ -5,6 +5,7 @@
 //! `crate::proto`, `crate::tls` and `crate::nonce_with_prefix` are all they may use from the
 //! crate root.
 
+mod banner;
 #[path = "miner/bench.rs"]
 pub mod bench;
 #[path = "miner/cli.rs"]
@@ -13,6 +14,17 @@ pub mod cli;
 pub mod endpoint;
 #[path = "miner/engines.rs"]
 pub mod engines;
+mod fee;
+mod monitor;
+mod telemetry;
+mod ui;
+
+fn device() -> Option<usize> {
+    #[cfg(feature = "cuda")]
+    return engine_cuda::hive_device_index();
+    #[cfg(not(feature = "cuda"))]
+    None
+}
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -56,7 +68,10 @@ impl ActiveJob {
     }
 
     fn same_work(&self, other: &Self) -> bool {
-        self.job_id == other.job_id && self.pre_hash == other.pre_hash && self.prefix == other.prefix && self.share_target == other.share_target
+        self.job_id == other.job_id
+            && self.pre_hash == other.pre_hash
+            && self.prefix == other.prefix
+            && self.share_target == other.share_target
     }
 }
 
@@ -90,6 +105,7 @@ impl Shared {
 }
 
 struct Share {
+    device: Option<usize>,
     job: Arc<ActiveJob>,
     nonce: [u8; 64],
 }
@@ -99,6 +115,7 @@ struct Share {
 /// thread exiting (seen on Windows: CUDA_ERROR_NOT_INITIALIZED on the next thread), so a
 /// reconnect must reuse the same threads.
 pub struct Workers {
+    fee: fee::Schedule,
     shared: Arc<Shared>,
     shares: mpsc::UnboundedReceiver<Share>,
     connection_epoch: u64,
@@ -106,13 +123,22 @@ pub struct Workers {
 
 impl Workers {
     pub fn spawn(engines: Vec<Arc<dyn MinerEngine>>, stats: Arc<MinerStats>) -> Self {
-        let shared = Arc::new(Shared { job: RwLock::new(None), generation: AtomicU64::new(0), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared {
+            job: RwLock::new(None),
+            generation: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+        });
         let (share_tx, shares) = mpsc::unbounded_channel();
         for engine in engines {
             let (shared, tx, stats) = (shared.clone(), share_tx.clone(), stats.clone());
             std::thread::spawn(move || worker(engine, shared, tx, stats));
         }
-        Self { shared, shares, connection_epoch: 0 }
+        Self {
+            shared,
+            shares,
+            connection_epoch: 0,
+            fee: Default::default(),
+        }
     }
 
     /// No pool connection: stop searching and forget shares of the old connection's jobs.
@@ -130,7 +156,12 @@ impl Drop for Workers {
     }
 }
 
-fn worker(engine: Arc<dyn MinerEngine>, shared: Arc<Shared>, shares: mpsc::UnboundedSender<Share>, stats: Arc<MinerStats>) {
+fn worker(
+    engine: Arc<dyn MinerEngine>,
+    shared: Arc<Shared>,
+    shares: mpsc::UnboundedSender<Share>,
+    stats: Arc<MinerStats>,
+) {
     // Nonces per `search_range` call. The engines report their hash count only when a call
     // returns, so the range is searched in slices of about one second: the hashrate display
     // then follows the device instead of jumping between zero and a multiple.
@@ -147,16 +178,30 @@ fn worker(engine: Arc<dyn MinerEngine>, shared: Arc<Shared>, shares: mpsc::Unbou
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
-        let ctx = JobContext { header: job.pre_hash, difficulty: U512::MAX / job.share_target, target: job.share_target };
+        let ctx = JobContext {
+            header: job.pre_hash,
+            difficulty: U512::MAX / job.share_target,
+            target: job.share_target,
+        };
         let mut low = [0u8; 32];
         rand::rng().fill_bytes(&mut low);
         let mut start = nonce_with_prefix(&job.prefix, &low);
         let end = nonce_with_prefix(&job.prefix, &[0xff; 32]);
-        let cancel = JobIdCancelCheck { current_job_id: &shared.generation, my_job_id: generation };
+        let cancel = JobIdCancelCheck {
+            current_job_id: &shared.generation,
+            my_job_id: generation,
+        };
         loop {
             let slice_end = start.saturating_add(U512::from(slice - 1)).min(end);
             let t0 = std::time::Instant::now();
-            match engine.search_range(&ctx, EngineRange { start, end: slice_end }, &cancel) {
+            match engine.search_range(
+                &ctx,
+                EngineRange {
+                    start,
+                    end: slice_end,
+                },
+                &cancel,
+            ) {
                 EngineStatus::Exhausted { hash_count } if slice_end < end => {
                     stats.record_hashes(hash_count);
                     start = slice_end + U512::one();
@@ -167,13 +212,21 @@ fn worker(engine: Arc<dyn MinerEngine>, shared: Arc<Shared>, shares: mpsc::Unbou
                         slice /= 2;
                     }
                 }
-                EngineStatus::Found { candidate, hash_count, .. } => {
+                EngineStatus::Found {
+                    candidate,
+                    hash_count,
+                    ..
+                } => {
                     // The search resumes right after the hit, so only the nonces up to it are
                     // new work (GPU engines count the whole launch).
                     stats.record_hashes(bench::found_progress(start, candidate.nonce, hash_count));
                     // Engines may only vary the low half; never send a nonce off the prefix.
                     if candidate.work[..32] == job.prefix {
-                        let _ = shares.send(Share { job: job.clone(), nonce: candidate.work });
+                        let _ = shares.send(Share {
+                            device: device(),
+                            job: job.clone(),
+                            nonce: candidate.work,
+                        });
                     }
                     if candidate.nonce >= end {
                         break;
@@ -185,6 +238,7 @@ fn worker(engine: Arc<dyn MinerEngine>, shared: Arc<Shared>, shares: mpsc::Unbou
                     break;
                 }
                 EngineStatus::DeviceLost { .. } => {
+                    monitor::hardware(device());
                     log::error!("{} engine lost its device; worker exiting", engine.name());
                     return;
                 }
@@ -209,19 +263,51 @@ pub async fn run(
 
 /// Connect to the pool and mine on existing workers until the connection fails. The workers
 /// are left idle and can be used for the next connection.
-pub async fn run_with(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, token: &str, account: &str, stats: Arc<MinerStats>) -> anyhow::Result<()> {
+pub async fn run_with(
+    workers: &mut Workers,
+    pool: SocketAddr,
+    fingerprint: &str,
+    token: &str,
+    account: &str,
+    stats: Arc<MinerStats>,
+) -> anyhow::Result<()> {
     workers.idle();
     let result = session(workers, pool, fingerprint, token, account, stats).await;
+    workers.fee.step(true);
+    monitor::offline();
     workers.idle();
     result
 }
 
-async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, token: &str, account: &str, stats: Arc<MinerStats>) -> anyhow::Result<()> {
+async fn session(
+    workers: &mut Workers,
+    pool: SocketAddr,
+    fingerprint: &str,
+    token: &str,
+    account: &str,
+    stats: Arc<MinerStats>,
+) -> anyhow::Result<()> {
     let conn = crate::tls::connect(pool, fingerprint, proto::ALPN).await?;
     let (mut send, recv) = conn.open_bi().await?;
-    proto::write_message(&mut send, &PoolMessage::Hello { token: token.into(), account: account.into() }).await?;
+    proto::write_message(
+        &mut send,
+        &PoolMessage::Hello {
+            token: token.into(),
+            account: account.into(),
+        },
+    )
+    .await?;
     // Read on a task of its own: a read cancelled by an outgoing share would lose bytes.
     let mut inbox = proto::spawn_reader(recv);
+    let dev = workers.fee.dev;
+    monitor::connected(dev);
+    log::info!(
+        "CONNECTED {} via QUIC/UDP",
+        if dev { "developer" } else { "user" }
+    );
+    let mut pending = SharePipeline::default();
+    let mut deadline = tokio::time::Instant::now();
+    let opened = std::time::Instant::now();
     let shared = workers.shared.clone();
     let share_rx = &mut workers.shares;
     let connection_epoch = workers.connection_epoch;
@@ -230,6 +316,12 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
     let mut jobs: HashMap<u64, Weak<ActiveJob>> = HashMap::new();
     loop {
         tokio::select! {
+            _=tokio::time::sleep_until(deadline), if workers.fee.account.is_some() => {
+                workers.fee.step(false);
+                deadline=tokio::time::Instant::now()+workers.fee.remaining();
+                if workers.fee.changed {return Ok(());}
+                if workers.fee.waiting() && opened.elapsed()>Duration::from_secs(12){anyhow::bail!("no developer job");}
+            },
             msg = proto::next_message(&mut inbox) => match msg? {
                 PoolMessage::Job(j) => match ActiveJob::parse(&j, connection_epoch) {
                     Some(job) => {
@@ -246,11 +338,20 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                         };
                         jobs.retain(|_, job| job.strong_count() != 0);
                         jobs.insert(job.job_id, Arc::downgrade(&job));
+                        monitor::job(job.job_id,job.share_target);
+                        workers.fee.job();
+                        deadline=deadline.min(tokio::time::Instant::now()+workers.fee.remaining());
                         shared.set_job(Some(job));
                     }
                     None => log::warn!("ignoring malformed job {}", j.job_id),
                 },
-                PoolMessage::ShareAck { accepted, reason, found, .. } => {
+                PoolMessage::ShareAck { job_id, accepted, reason, found } => {
+                    let (receipt, next)=pending.ack(job_id);
+                    let Some(receipt)=receipt else {
+                        log::warn!("ignoring unmatched or duplicate share acknowledgement for job #{job_id}");
+                        continue;
+                    };
+                    monitor::ack(dev,job_id,receipt,accepted,reason.as_deref().unwrap_or(""));
                     if accepted {
                         stats.shares_accepted.fetch_add(1, Ordering::Relaxed);
                     } else {
@@ -259,12 +360,18 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                     }
                     for f in found {
                         if f == "quantus" {
+                            monitor::block(false);
                             stats.quantus_blocks.fetch_add(1, Ordering::Relaxed);
                             log::info!("share was a Quantus block");
                         } else {
+                            monitor::block(true);
                             stats.z0_blocks.fetch_add(1, Ordering::Relaxed);
                             log::info!("share was a z0 block ({f})");
                         }
+                    }
+                    if let Some(share)=next {
+                        stats.shares_sent.fetch_add(1, Ordering::Relaxed);
+                        proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
                     }
                 }
                 other => anyhow::bail!("unexpected message from pool: {other:?}"),
@@ -275,8 +382,11 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
                 if share.job.connection_epoch != connection_epoch || !share.job.valid.load(Ordering::SeqCst) {
                     continue;
                 }
-                stats.shares_sent.fetch_add(1, Ordering::Relaxed);
-                proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                anyhow::ensure!(pending.len()<4096,"pool stopped acknowledging shares");
+                if let Some(share)=pending.enqueue(share) {
+                    stats.shares_sent.fetch_add(1, Ordering::Relaxed);
+                    proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                }
             }
         }
     }
@@ -286,16 +396,73 @@ async fn session(workers: &mut Workers, pool: SocketAddr, fingerprint: &str, tok
 #[path = "miner/tests.rs"]
 mod tests;
 
-
 // MeGaMiNeR modification: mirror upstream progress for HiveOS.
 impl MinerStats {
     fn record_hashes(&self, count: u64) {
         self.hashes.fetch_add(count, Ordering::Relaxed);
         #[cfg(feature = "cuda")]
         if !self.hive_hashes.is_empty() {
-            if let Some(counter) = engine_cuda::hive_device_index().and_then(|i| self.hive_hashes.get(i)) {
+            if let Some(counter) =
+                engine_cuda::hive_device_index().and_then(|i| self.hive_hashes.get(i))
+            {
                 counter.fetch_add(count, Ordering::Relaxed);
             }
         }
     }
 }
+
+// The pool verdict contains a job ID but no nonce/request ID. Keep at most one
+// share in flight per job so the originating GPU is unambiguous even when
+// results from multiple devices arrive concurrently. Other jobs can remain in
+// flight independently because their acknowledgements include their job IDs.
+type Receipt = (Option<usize>, std::time::Instant, U512);
+#[derive(Default)]
+struct SharePipeline {
+    in_flight: HashMap<u64, Receipt>,
+    queued: HashMap<u64, std::collections::VecDeque<Share>>,
+}
+impl SharePipeline {
+    fn len(&self) -> usize {
+        self.in_flight.len() + self.queued.values().map(|q| q.len()).sum::<usize>()
+    }
+    fn enqueue(&mut self, share: Share) -> Option<Share> {
+        let id = share.job.job_id;
+        if self.in_flight.contains_key(&id) {
+            self.queued.entry(id).or_default().push_back(share);
+            None
+        } else {
+            self.in_flight
+                .insert(id, (share.device, std::time::Instant::now(), share.job.share_target));
+            Some(share)
+        }
+    }
+    fn ack(&mut self, id: u64) -> (Option<Receipt>, Option<Share>) {
+        let receipt = self.in_flight.remove(&id);
+        let next = if receipt.is_some() {
+            self.queued.get_mut(&id).and_then(|q| {
+                while let Some(share) = q.pop_front() {
+                    // A queued search may have completed after its job was
+                    // invalidated. Preserve the existing stale-job guard.
+                    if share.job.valid.load(Ordering::SeqCst) {
+                        return Some(share);
+                    }
+                }
+                None
+            })
+        } else {
+            None
+        };
+        if let Some(ref share) = next {
+            self.in_flight
+                .insert(id, (share.device, std::time::Instant::now(), share.job.share_target));
+        }
+        if self.queued.get(&id).is_some_and(|q| q.is_empty()) {
+            self.queued.remove(&id);
+        }
+        (receipt, next)
+    }
+}
+
+#[cfg(test)]
+#[path = "miner/pipeline_tests.rs"]
+mod pipeline_tests;

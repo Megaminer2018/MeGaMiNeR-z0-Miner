@@ -18,7 +18,12 @@ pub enum PoolMessage {
     /// Miner -> pool: a nonce meeting the job's share target.
     Share { job_id: u64, nonce: String },
     /// Pool -> miner: verdict on one share.
-    ShareAck { job_id: u64, accepted: bool, reason: Option<String>, found: Vec<String> },
+    ShareAck {
+        job_id: u64,
+        accepted: bool,
+        reason: Option<String>,
+        found: Vec<String>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -32,10 +37,17 @@ pub struct PoolJob {
     pub share_target: String,
 }
 
-pub async fn write_message<W: AsyncWrite + Unpin>(w: &mut W, msg: &PoolMessage) -> std::io::Result<()> {
-    let json = serde_json::to_vec(msg).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+pub async fn write_message<W: AsyncWrite + Unpin>(
+    w: &mut W,
+    msg: &PoolMessage,
+) -> std::io::Result<()> {
+    let json = serde_json::to_vec(msg)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     if json.len() > MAX_MESSAGE_SIZE as usize {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "message too large"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "message too large",
+        ));
     }
     w.write_all(&(json.len() as u32).to_be_bytes()).await?;
     w.write_all(&json).await?;
@@ -47,11 +59,15 @@ pub async fn read_message<R: AsyncRead + Unpin>(r: &mut R) -> std::io::Result<Po
     r.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len);
     if len > MAX_MESSAGE_SIZE {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("message size {len} too large")));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("message size {len} too large"),
+        ));
     }
     let mut buf = vec![0u8; len as usize];
     r.read_exact(&mut buf).await?;
-    serde_json::from_slice(&buf).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    serde_json::from_slice(&buf)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// Read messages on a task of their own and hand them over through a channel.
@@ -60,7 +76,9 @@ pub async fn read_message<R: AsyncRead + Unpin>(r: &mut R) -> std::io::Result<Po
 /// lost to another one) it has already taken bytes off the stream, and the next read starts in
 /// the middle of a frame. Receiving from the channel is cancellation-safe. The task ends with
 /// the first error (which is delivered) or when the receiver is dropped.
-pub fn spawn_reader<R: AsyncRead + Unpin + Send + 'static>(mut r: R) -> tokio::sync::mpsc::Receiver<std::io::Result<PoolMessage>> {
+pub fn spawn_reader<R: AsyncRead + Unpin + Send + 'static>(
+    mut r: R,
+) -> tokio::sync::mpsc::Receiver<std::io::Result<PoolMessage>> {
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     tokio::spawn(async move {
         loop {
@@ -79,10 +97,15 @@ pub fn spawn_reader<R: AsyncRead + Unpin + Send + 'static>(mut r: R) -> tokio::s
 }
 
 /// The next message of a `spawn_reader` channel; a closed channel is a lost connection.
-pub async fn next_message(rx: &mut tokio::sync::mpsc::Receiver<std::io::Result<PoolMessage>>) -> std::io::Result<PoolMessage> {
+pub async fn next_message(
+    rx: &mut tokio::sync::mpsc::Receiver<std::io::Result<PoolMessage>>,
+) -> std::io::Result<PoolMessage> {
     match rx.recv().await {
         Some(msg) => msg,
-        None => Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "connection closed")),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "connection closed",
+        )),
     }
 }
 
@@ -100,12 +123,17 @@ mod reader_tests {
     use tokio::io::AsyncWriteExt;
 
     fn share(i: u64) -> PoolMessage {
-        PoolMessage::Share { job_id: i, nonce: format!("{i:0128x}") }
+        PoolMessage::Share {
+            job_id: i,
+            nonce: format!("{i:0128x}"),
+        }
     }
 
     /// Every test here runs under a deadline: a regression fails, it does not hang.
     async fn within<F: std::future::Future>(f: F) -> F::Output {
-        tokio::time::timeout(std::time::Duration::from_secs(20), f).await.expect("test ran into its deadline")
+        tokio::time::timeout(std::time::Duration::from_secs(20), f)
+            .await
+            .expect("test ran into its deadline")
     }
 
     async fn frame(msg: &PoolMessage) -> Vec<u8> {
