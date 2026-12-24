@@ -32,13 +32,24 @@
 
 ## HiveOS
 
-1. Open the farm's **Flight Sheets** page and create or edit your Z0 flight
-   sheet.
-2. Select **Custom miner** and enter `megaminer-z0` as the miner name.
-3. Set the installation URL and wallet template as shown in the
-   [HiveOS configuration guide](HIVEOS_CONFIGURATION.md).
-4. Save and apply the flight sheet. HiveOS installs the package and starts the
-   miner.
+1. Open your farm in HiveOS and select **Flight Sheets**. Create or edit the Z0 flight sheet.
+2. Select **Custom miner**, then **Setup Miner Config**. Use the field guide below.
+
+![Example HiveOS flight sheet showing the miner name, installation URL, wallet template and extra arguments](hiveos-flight-sheet-v3.1.7.svg)
+
+| Field | Enter |
+|---|---|
+| Custom miner name | `megaminer-z0` |
+| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.1.7/megaminer-z0-3.1.7.tar.gz` |
+| Hash algorithm | Leave unselected |
+| Wallet and worker template | `%WAL%.%WORKER_NAME%` |
+| Pool URL | `https://pool.z0.network` |
+| Pass | Leave blank |
+| Extra config arguments | `--algorithm Z0` |
+
+3. Save the miner configuration and the flight sheet, then apply the sheet to your rig. Open the mining screen and check the version, pool connection and first accepted share.
+
+For a first install, upgrade, or rollback, see [wallet setup and state migration](HIVEOS_CONFIGURATION.md).
 
 ## Upgrade or roll back
 
