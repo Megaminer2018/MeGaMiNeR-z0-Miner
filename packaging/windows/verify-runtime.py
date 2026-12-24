@@ -5,6 +5,9 @@ from pathlib import Path
 import sys
 
 folder = Path(sys.argv[1]).resolve()
+# The launcher prepends its directory to PATH for nested loads made by NVRTC.
+os.environ["PATH"] = str(folder) + os.pathsep + os.environ["PATH"]
+assert (folder / "nvrtc-builtins64_135.dll").is_file()
 with os.add_dll_directory(str(folder)):
     dll = c.WinDLL(str(folder / "nvrtc.dll"))
     prog = c.c_void_p()
