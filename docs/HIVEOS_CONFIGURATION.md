@@ -19,7 +19,9 @@
 | Pass | Leave blank |
 | Extra config arguments | `--algorithm Z0` |
 
-![HiveOS flight sheet fields](hiveos-flight-sheet-v3.1.7.svg)
+![HiveOS Custom configuration window showing the miner name, wallet template, pool URL and extra arguments](hiveos-flight-sheet.png)
+
+The screenshot shows an older, truncated installation URL. Use the complete **Installation URL** in the table above.
 
 5. Save the miner configuration and flight sheet.
 6. Apply the flight sheet to the rig. HiveOS starts the miner.

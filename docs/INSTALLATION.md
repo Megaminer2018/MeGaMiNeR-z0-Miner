@@ -35,7 +35,9 @@
 1. Open your farm in HiveOS and select **Flight Sheets**. Create or edit the Z0 flight sheet.
 2. Select **Custom miner**, then **Setup Miner Config**. Use the field guide below.
 
-![Example HiveOS flight sheet showing the miner name, installation URL, wallet template and extra arguments](hiveos-flight-sheet-v3.1.7.svg)
+![HiveOS Custom configuration window showing the miner name, wallet template, pool URL and extra arguments](hiveos-flight-sheet.png)
+
+The screenshot shows an older, truncated installation URL. Copy **Installation URL** from the table below.
 
 | Field | Enter |
 |---|---|

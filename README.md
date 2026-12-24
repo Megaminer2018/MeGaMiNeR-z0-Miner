@@ -13,7 +13,13 @@ Mine Z0 with NVIDIA CUDA and follow each GPU from its first job to its accepted 
 
 3. Check that each GPU has its own row, the pool is online and accepted shares increase. Press S for statistics or D for extended GPU information.
 
-![HiveOS configuration fields](docs/hiveos-flight-sheet-v3.1.7.svg)
+![HiveOS Custom configuration window showing the miner name, wallet template, pool URL and extra arguments](docs/hiveos-flight-sheet.png)
+
+The screenshot shows an older, truncated installation URL. For **Installation URL**, copy the complete v3.1.7 address below:
+
+```text
+https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.1.7/megaminer-z0-3.1.7.tar.gz
+```
 
 ## Reading the dashboard
 
