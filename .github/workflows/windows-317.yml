@@ -12,6 +12,8 @@ jobs:
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Check release source identity
         run: git diff --exit-code $env:MEGAMINER_SOURCE_COMMIT HEAD -- src quantus Cargo.toml Cargo.lock rust-toolchain.toml
       - uses: dtolnay/rust-toolchain@1.99.0
