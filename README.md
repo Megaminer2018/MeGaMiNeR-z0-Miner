@@ -4,8 +4,8 @@ Mine Z0 with NVIDIA CUDA and follow each GPU from its first job to its accepted 
 
 ## Quick start
 
-1. Choose the HiveOS custom miner or Linux x86-64 archive from the [release page](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases). Download the matching SHA-256 file and verify the archive before extracting it.
-2. On HiveOS, use the [illustrated flight sheet guide](docs/HIVEOS_CONFIGURATION.md). On Linux, open the extracted directory and run the following, replacing the example with your registered Z0 Worker ID and rig name.
+1. Choose the Windows x64 ZIP, HiveOS custom miner or Linux x86-64 archive from the [release page](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases). Download the matching SHA-256 file and verify the archive before extracting it.
+2. On Windows, extract the complete [Windows ZIP](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.1.7/MeGaMiNeR-Z0-Miner-v3.1.7-windows-x64.zip) and follow the [Windows setup guide](packaging/windows/WINDOWS.md). On HiveOS, use the [illustrated flight sheet guide](docs/HIVEOS_CONFIGURATION.md). On Linux, open the extracted directory and run the following, replacing the example with your registered Z0 Worker ID and rig name.
 
    ```sh
    Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig' ./start-miner.sh
