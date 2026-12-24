@@ -7,6 +7,7 @@ use std::{
 };
 #[derive(Default)]
 struct State {
+    workers: Vec<(String, &'static str)>,
     pool: String,
     rig: String,
     worker: String,
@@ -44,7 +45,7 @@ pub fn snapshot() -> Value {
     } else {
         "user"
     };
-    json!({"pool":s.pool,"rig":s.rig,"worker":s.worker,"engine":s.engine,
+    json!({"workers":s.workers,"pool":s.pool,"rig":s.rig,"worker":s.worker,"engine":s.engine,
         "connected":s.since.is_some(),"connection_secs":age(s.since),"job_age":age(s.job),
         "share_age":age(s.accepted),"latency_ms":s.latency,"difficulty":s.difficulty,
         "fee":format!("2% {phase}"),"developer_ar":&s.ar[1][..2],"developer_stale":s.ar[1][2],
@@ -55,6 +56,17 @@ pub fn snapshot() -> Value {
         "gpu_effective_hs":s.gpu_work.iter().map(|w| (s.session_totals[0]>0).then(||w*1000./s.session_totals[0] as f64)).collect::<Vec<_>>(),"blocks":s.blocks,"stale":s.ar[0][2],
         "ar":&s.ar[0][..2],"gpu_ar":s.gpu,"gpu_unassigned":s.unknown,
         "pool_10m":s.rates[0],"pool_1h":s.rates[1],"z0_height":s.z0_height})
+}
+pub fn workers(states: Vec<(String, &'static str)>) {
+    let mut state = STATE.lock().unwrap();
+    if state.workers != states {
+        for (id, status) in &states {
+            if *status != "available" {
+                log::warn!("Mining worker {id}: {status}");
+            }
+        }
+        state.workers = states;
+    }
 }
 pub fn clock(t: [u64; 2], pos: u64, session: [u64; 2], legacy: bool) {
     let mut s = STATE.lock().unwrap();

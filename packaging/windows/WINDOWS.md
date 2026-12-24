@@ -1,7 +1,7 @@
 # Windows x64 setup
 
 1. Install a compatible NVIDIA display driver and confirm your card appears in `nvidia-smi -L`.
-2. Download the ZIP and matching SHA-256 file. In PowerShell, run `Get-FileHash .\MeGaMiNeR-Z0-Miner-v3.1.7-windows-x64.zip -Algorithm SHA256` and compare the result with the checksum file.
+2. Download the ZIP and matching SHA-256 file. In PowerShell, run `Get-FileHash .\MeGaMiNeR-Z0-Miner-v3.2.0-windows-x64.zip -Algorithm SHA256` and compare the result with the checksum file.
 3. Extract the entire ZIP into a new folder. Keep the two NVIDIA runtime DLLs alongside the executable.
 4. Open Command Prompt in the extracted folder. Replace the example account with your registered Z0 Worker ID and rig name:
 

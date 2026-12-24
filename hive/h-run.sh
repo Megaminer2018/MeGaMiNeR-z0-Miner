@@ -84,6 +84,9 @@ export LD_LIBRARY_PATH="$(pwd)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 state_root="$(dirname "$CUSTOM_LOG_BASENAME")/state"
 export XDG_CONFIG_HOME="$state_root/config"
 export XDG_STATE_HOME="$state_root/data"
+# CUDA JIT cache and native helper scratch belong to this miner installation.
+export CUDA_CACHE_PATH="$PWD/.cuda-cache" TMPDIR="$PWD/.tmp" XDG_CACHE_HOME="$PWD/.cache"
+mkdir -p "$CUDA_CACHE_PATH" "$TMPDIR" "$XDG_CACHE_HOME"
 mkdir -p "$XDG_CONFIG_HOME/megaminer" "$XDG_STATE_HOME/megaminer-z0"
 # Migrate in-place upgrades when the former directory is still present. Never
 # overwrite a checkpoint or theme already stored at the persistent location.

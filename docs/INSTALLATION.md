@@ -4,25 +4,25 @@
 
 1. Confirm that the computer has a supported NVIDIA GPU and driver. Follow
    [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
-2. Download the package for the correct platform from the V3.1.7 release.
+2. Download the package for the correct platform from the V3.2.0 release.
 3. Verify its SHA-256 checksum before extraction.
 
 ## Linux x86-64
 
-1. Download `MeGaMiNeR-Z0-Miner-v3.1.7-linux-x86_64.tar.gz` and its `.sha256`
+1. Download `MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64.tar.gz` and its `.sha256`
    file into the same folder.
 2. Verify the archive:
 
    ```bash
-   sha256sum -c MeGaMiNeR-Z0-Miner-v3.1.7-linux-x86_64.tar.gz.sha256
+   sha256sum -c MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64.tar.gz.sha256
    ```
 
 3. Extract it, enter the extracted directory, then set your registered Z0
    Worker ID and optional worker name:
 
    ```bash
-   tar -xzf MeGaMiNeR-Z0-Miner-v3.1.7-linux-x86_64.tar.gz
-   cd MeGaMiNeR-Z0-Miner-v3.1.7-linux-x86_64
+   tar -xzf MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64.tar.gz
+   cd MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64
    export Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig'
    ./start-miner.sh
    ```
@@ -42,7 +42,7 @@ The screenshot shows an older, truncated installation URL. Copy **Installation U
 | Field | Enter |
 |---|---|
 | Custom miner name | `megaminer-z0` |
-| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.1.7/megaminer-z0-3.1.7.tar.gz` |
+| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.2.0/megaminer-z0-3.2.0.tar.gz` |
 | Hash algorithm | Leave unselected |
 | Wallet and worker template | `%WAL%.%WORKER_NAME%` |
 | Pool URL | `https://pool.z0.network` |
@@ -56,3 +56,11 @@ For a first install, upgrade, or rollback, see [wallet setup and state migration
 ## Upgrade or roll back
 
 Keep the previous archive, checksum and startup settings. On Linux extract each version into its own folder. Quit the miner with Q and confirm before starting the other version. On HiveOS save a copy of the working flight sheet. See the HiveOS guide for checkpoint migration before switching its installation URL. Check the version at startup and wait for an accepted share.
+
+## Monitoring GPU health
+
+A pool connection can remain online while a GPU has stopped completing searches. **ONLINE / DEGRADED** means at least one worker needs attention. Check the miner log for the affected device. Healthy GPUs can continue submitting shares. The miner retries a returned GPU error after one, two and four seconds. If every worker fails or stalls, the miner exits so the supervisor can restart it. The fee clock counts completed search intervals and counts overlapping GPUs once.
+
+### Linux C library
+
+The Linux x86-64 package targets GLIBC 2.35 and newer. To check your installation, run `getconf GNU_LIBC_VERSION`. Keep the distribution's own C library installed. Use the package for your platform and keep the bundled CUDA runtime libraries alongside the miner.

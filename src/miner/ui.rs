@@ -245,7 +245,7 @@ pub fn update(snapshot: V) {
         let _ = q.try_send(Message::Stats(snapshot));
     }
 }
-pub fn start() {
+pub fn start(dashboard_at: Option<Instant>) {
     let (tx, rx) = mpsc::sync_channel(512);
     if QUEUE.set(tx).is_err() {
         return;
@@ -257,7 +257,7 @@ pub fn start() {
             && !matches!(term.as_str(), "" | "dumb" | "unknown")
             && env::var("Z0_CONSOLE").as_deref() != Ok("plain")
         {
-            if interactive(&rx).is_ok() {
+            if interactive(&rx, dashboard_at).is_ok() {
                 return;
             }
         }
@@ -512,10 +512,15 @@ impl Ui {
             format!("{} MH/s  *partial", averages(None)),
         )));
         let connected = v["connected"] == true;
+        let degraded = v["workers"]
+            .as_array()
+            .is_some_and(|workers| workers.iter().any(|w| w[1] != "available"));
         rows.push(Line::from(vec![
             s(
                 if connected { OK } else { ERR },
-                if connected {
+                if connected && degraded {
+                    " ONLINE / DEGRADED ".into()
+                } else if connected {
                     " ONLINE ".into()
                 } else {
                     " OFFLINE ".into()
@@ -1098,14 +1103,18 @@ impl Ui {
         }
     }
 }
-struct Restore;
+struct Restore {
+    alternate: bool,
+}
 impl Drop for Restore {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        if self.alternate {
+            let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        }
     }
 }
-fn interactive(rx: &mpsc::Receiver<Message>) -> io::Result<()> {
+fn interactive(rx: &mpsc::Receiver<Message>, mut dashboard_at: Option<Instant>) -> io::Result<()> {
     let mut ui = Ui::default();
     ui.color = load_theme();
     let period = Duration::from_millis(
@@ -1116,9 +1125,8 @@ fn interactive(rx: &mpsc::Receiver<Message>) -> io::Result<()> {
             .clamp(100, 60000),
     );
     enable_raw_mode()?;
-    let guard = Restore;
-    execute!(io::stdout(), EnterAlternateScreen)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let mut guard = Restore { alternate: false };
+    let mut terminal = None;
     let stop = Arc::new(AtomicBool::new(false));
     let mut ids = vec![];
     let mut signals = vec![signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM];
@@ -1137,10 +1145,17 @@ fn interactive(rx: &mpsc::Receiver<Message>) -> io::Result<()> {
             dirty |= matches!(&m, Message::Event(..)) && !ui.paused;
             ui.receive(m);
         }
-        if dirty || last.elapsed() >= period {
-            terminal.draw(|f| ui.render(f))?;
-            last = Instant::now();
-            dirty = false;
+        if terminal.is_none() && dashboard_at.is_none_or(|at| Instant::now() >= at) {
+            execute!(io::stdout(), EnterAlternateScreen)?;
+            guard.alternate = true;
+            terminal = Some(Terminal::new(CrosstermBackend::new(io::stdout()))?);
+        }
+        if let Some(screen) = &mut terminal {
+            if dirty || last.elapsed() >= period {
+                screen.draw(|f| ui.render(f))?;
+                last = Instant::now();
+                dirty = false;
+            }
         }
         if input::poll(Duration::from_millis(40))? {
             match input::read()? {
@@ -1148,6 +1163,7 @@ fn interactive(rx: &mpsc::Receiver<Message>) -> io::Result<()> {
                     if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
                         break 'q';
                     }
+                    dashboard_at = None;
                     let previous_theme = ui.color;
                     if let Some(c) = ui.key(k.code) {
                         break c;

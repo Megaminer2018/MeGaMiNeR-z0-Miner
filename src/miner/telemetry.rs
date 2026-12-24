@@ -226,7 +226,11 @@ fn attach_nvctrl_voltages(rows: &mut [Value]) {
     }
 }
 
-fn sensors(device_pci: &[String], cached: &[Value]) -> Vec<Value> {
+fn sensors(
+    nvml: Option<&nvidia_read::Nvml>,
+    device_pci: &[String],
+    cached: &[Value],
+) -> Vec<Value> {
     let extended="index,name,pci.bus_id,temperature.gpu,fan.speed,power.draw,clocks.gr,clocks.mem,memory.used,memory.total,power.limit,clocks.max.gr,clocks.max.mem,enforced.power.limit";
     let basic="index,name,pci.bus_id,temperature.gpu,fan.speed,power.draw,clocks.gr,clocks.mem,memory.used,memory.total";
     let mut rows = vec![];
@@ -240,17 +244,19 @@ fn sensors(device_pci: &[String], cached: &[Value]) -> Vec<Value> {
             ])
             .output()
         {
-            if out.status.success() {
+            {
                 rows = String::from_utf8_lossy(&out.stdout)
                     .lines()
                     .filter_map(parse_gpu)
                     .collect();
-                break;
+                if !rows.is_empty() {
+                    break;
+                }
             }
         }
     }
     rows.sort_by_key(|r| r["pci"].as_str().unwrap_or_default().to_owned());
-    nvidia_read::attach(&mut rows, cached);
+    nvidia_read::attach(nvml, &mut rows, cached);
     let mut missing: Vec<_> = rows
         .iter()
         .filter(|r| r["voltage"].is_null())
@@ -297,6 +303,9 @@ pub fn start(stats: Arc<super::MinerStats>, device_pci: Vec<String>) {
         let mut hs = vec![0.; n];
         let mut averages = vec![hs.clone(); 4];
         let mut next = started;
+        // Hold the initialized NVML library across polls. Reloading the driver
+        // on each sample can retain an eventfd for every load.
+        let nvml = nvidia_read::Nvml::open();
         let mut next_hardware = started;
         let mut sample = started;
         let mut failed = false;
@@ -319,7 +328,7 @@ pub fn start(stats: Arc<super::MinerStats>, device_pci: Vec<String>) {
                 sample += Duration::from_secs(period);
             }
             if next_hardware <= Instant::now() {
-                gpus = sensors(&device_pci, &gpus);
+                gpus = sensors(nvml.as_ref(), &device_pci, &gpus);
                 next_hardware = Instant::now() + Duration::from_secs(5);
             }
             let mut data = super::monitor::snapshot();
@@ -554,4 +563,38 @@ mod tests {
         assert_eq!(voltage_mv_for_pci(output, 0, "00000000:2D:00.0"), None);
         assert_eq!(voltage_mv_for_pci("", 0, "00000000:23:00.0"), None);
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires a reserved NVIDIA GPU and native libraries"]
+fn native_sensor_polls_keep_eventfds_bounded() {
+    fn eventfds() -> usize {
+        fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .flatten()
+            .filter_map(|f| fs::read_link(f.path()).ok())
+            .filter(|p| p.as_os_str() == "anon_inode:[eventfd]")
+            .count()
+    }
+    let out = Command::new("nvidia-smi")
+        .args(["--query-gpu=pci.bus_id", "--format=csv,noheader"])
+        .output()
+        .unwrap();
+    let ids: Vec<_> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert!(!ids.is_empty());
+    let nvml = nvidia_read::Nvml::open().expect("NVML required for hardware test");
+    let mut rows = sensors(Some(&nvml), &ids, &[]);
+    let start = eventfds();
+    for _ in 0..20 {
+        rows = sensors(Some(&nvml), &ids, &rows);
+        assert!(rows.iter().any(|r| r["gpu_utilization"].is_number()));
+    }
+    let end = eventfds();
+    eprintln!("NVML polls=20 eventfds start={start} end={end}");
+    assert_eq!(start, end);
 }

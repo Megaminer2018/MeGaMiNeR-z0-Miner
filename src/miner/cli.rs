@@ -8,10 +8,11 @@
 //! ```
 
 use super::{fee, monitor, telemetry, ui};
+use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Args, Parser, Subcommand};
 use engine_cpu::MinerEngine;
@@ -528,6 +529,15 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
             "non-mainnet fee inactive"
         }
     );
+    let banner_written = super::banner::write(
+        &mut std::io::stderr().lock(),
+        super::banner::terminal_columns(),
+        args.no_banner,
+        args.no_color,
+    )
+    .is_ok();
+    let dashboard_at = (!args.no_banner && banner_written && std::io::stderr().is_terminal())
+        .then(|| Instant::now() + Duration::from_secs(30));
     let dev = if mainnet {
         fee::Schedule::register(&account)
             .map_err(|e| e.to_string())
@@ -535,16 +545,6 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
     } else {
         None
     };
-    let columns = std::env::var("COLUMNS")
-        .ok()
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(80);
-    let _ = super::banner::write(
-        &mut std::io::stderr().lock(),
-        columns,
-        args.no_banner,
-        args.no_color,
-    );
     // Engines start before the async runtime: GPU initialisation blocks.
     let built = mining_engines(&args)?;
     let mut threads: Vec<Arc<dyn MinerEngine>> = Vec::new();
@@ -589,7 +589,7 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
             .join("+"),
         mainnet,
     );
-    ui::start();
+    ui::start(dashboard_at);
     monitor::logger();
     log::info!(
         "MeGaMiNeR {} QPoW {pool} | {}",
@@ -652,6 +652,15 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
                 }
                 Err(e) => Err(e),
             };
+            if let Err(e) = &result {
+                if e.is::<super::NoWorkers>()
+                    || e.chain()
+                        .filter_map(|x| x.downcast_ref::<std::io::Error>())
+                        .any(|x| x.raw_os_error() == Some(24))
+                {
+                    return result;
+                }
+            }
             if workers.fee.changed {
                 log::info!("Session complete, switching accounts");
                 continue;

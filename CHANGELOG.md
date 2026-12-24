@@ -1,3 +1,29 @@
+# Changes in 3.2.0
+
+- The neon Z0 splash stays visible for 30 seconds in HiveOS Screen while the miner connects and starts work. Press a key to open the dashboard early.
+- GPU workers recover independently after device errors. The dashboard reports degraded operation when a worker stops completing searches.
+- NVIDIA telemetry reuses its monitoring handle across samples. The developer fee remains 2% of active mining time.
+- Linux x86-64 and HiveOS packages target GLIBC 2.35 and newer.
+
+# Changes in 3.1.11
+
+- The neon startup splash uses bright cyan, blue, magenta, yellow and green in standard HiveOS Screen sessions.
+
+# Changes in 3.1.10
+
+- The startup banner stays on screen for 30 seconds while mining starts. Press a key to open the dashboard early, or use `--no-banner`.
+
+# Changes in 3.1.9
+
+- The startup logo uses the active terminal width, including resized HiveOS Screen sessions.
+- Includes the telemetry, GPU worker recovery and active-time corrections below.
+
+# Changes in 3.1.8
+
+- Reuse the NVIDIA management library across telemetry samples.
+- Supervise GPU workers separately and report degraded operation.
+- Meter user and developer active time using completed searches.
+
 # Changes in 3.1.7
 
 - The Devices table shows configured clock locks and offsets first. When settings are missing, an A suffix identifies a reading from the NVIDIA driver.

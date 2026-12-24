@@ -1,6 +1,6 @@
 # Configure Your Electricity Cost
 
-This guide applies to MeGaMiNeR V3.1.7. For supported NVIDIA drivers, see
+This guide applies to MeGaMiNeR V3.2.0. For supported NVIDIA drivers, see
 [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
 
 The miner uses your electricity rate to estimate GPU electricity cost. Enter the price in dollars per kilowatt-hour (USD/kWh). If your
@@ -202,3 +202,5 @@ for example `2002A` or `7001A`. CCO and MCO use the configured offsets when
 present, otherwise the NVIDIA driver offset reading, also marked `A` (for
 example `0A`). An unsupported driver query remains N/A. The extended view
 shows configured and measured clocks separately. All values are read-only.
+
+GPU worker recovery is automatic. A returned device error has a bounded retry budget. Keep the normal HiveOS file descriptor limit for this release.

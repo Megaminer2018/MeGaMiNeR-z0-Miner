@@ -23,6 +23,9 @@ copy_licenses() {
   install -m 0644 "$root/README.md" "$root/CHANGELOG.md" "$dest/"
   mkdir -p "$dest/docs"
   install -m 0644 "$root/docs/LICENSE.LACT" "$root/docs/CONFIGURATION.md" "$root/docs/INSTALLATION.md" "$root/docs/HIVEOS_CONFIGURATION.md" "$root/docs/NVIDIA_DRIVERS.md" "$dest/docs/"
+  mkdir -p "$dest/packaging/windows"
+  install -m 0644 "$root/packaging/windows/WINDOWS.md" "$dest/packaging/windows/"
+  install -m 0644 "$root/docs/hiveos-flight-sheet.png" "$dest/docs/"
   install -m 0644 "$root/docs/hiveos-flight-sheet-v${version}.svg" "$dest/docs/"
 }
 copy_nvrtc() {
@@ -43,7 +46,7 @@ write_build_info() {
     printf 'cargo=%s\n' "$(cargo +1.99.0 -V)"
     printf 'cuda_toolkit=%s\n' "$(nvcc -V | sed -n 's/.*release \([^,]*\),.*/\1/p' | tail -1)"
     printf 'backend_flags=--no-default-features --features cuda\n'
-    printf 'production_flags=cargo +1.99.0 build --locked --release --workspace --no-default-features --features cuda\n'
+    printf 'production_flags=cargo +1.99.0 rustc --locked --release --bin z0-miner --no-default-features --features cuda -- -C linker=scripts/jammy-linker\n'
     printf 'release_profile=opt-level=3,lto=thin,codegen-units=1,strip=true\n'
     printf 'executable_sha256=%s\n' "$(sha256sum "$dest/z0-miner" | awk '{print $1}')"
   } > "$dest/build-info.txt"

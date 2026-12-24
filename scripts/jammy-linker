@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+root=${JAMMY_SYSROOT:?set to an extracted Ubuntu 22.04 x86-64 libc6 and libc6-dev sysroot}
+exec cc -B"$root/usr/lib/x86_64-linux-gnu/" -L"$root/usr/lib/x86_64-linux-gnu" -L"$root/lib/x86_64-linux-gnu" -Wl,--sysroot="$root" "$@"

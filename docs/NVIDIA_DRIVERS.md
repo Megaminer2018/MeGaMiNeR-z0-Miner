@@ -1,4 +1,4 @@
-# NVIDIA drivers for 3.1.7
+# NVIDIA drivers for 3.2.0
 
 The Linux binary ran on two Ampere RTX 3060 Laptop GPUs using NVIDIA driver 620.73.04 and bundled NVRTC 13.5.79. This is the lowest driver version verified for this build and the recommended reference configuration. Older driver compatibility and Windows hardware operation remain unverified.
 

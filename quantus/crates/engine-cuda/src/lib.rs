@@ -38,6 +38,7 @@ struct CudaDevice {
     module: Arc<CudaModule>,
     name: String,
     pci_bus_id: String,
+    uuid: String,
 }
 
 struct WorkerBuffers {
@@ -74,6 +75,7 @@ struct WorkerBuffers {
 pub struct CudaEngine {
     engine_id: usize,
     devices: Vec<Arc<CudaDevice>>,
+    pub unavailable: Vec<String>,
     device_counter: AtomicUsize,
     batch_size: u32,
     throttle_ms: u64,
@@ -113,71 +115,102 @@ impl CudaEngine {
 
         let mut devices = Vec::new();
         let mut compiled: HashMap<(i32, i32), Ptx> = HashMap::new();
+        let mut unavailable = Vec::new();
         for ordinal in 0..count as usize {
-            let ctx = CudaContext::new(ordinal)
-                .map_err(|e| format!("Failed to create CUDA context for device {ordinal}: {e}"))?;
-            ctx.set_blocking_synchronize().map_err(|e| {
-                format!("Failed to enable blocking CUDA synchronization on device {ordinal}: {e}")
-            })?;
-            let name = ctx
-                .name()
-                .unwrap_or_else(|_| format!("cuda-device-{ordinal}"));
-            let pci_bus_id = format!(
-                "{:08x}:{:02x}:{:02x}.0",
-                ctx.attribute(
-                    cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID
-                )?,
-                ctx.attribute(
-                    cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_BUS_ID
-                )?,
-                ctx.attribute(
-                    cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID
-                )?,
-            );
-            let (major, minor) = ctx.compute_capability().map_err(|e| {
-                format!("Failed to query compute capability of CUDA device {ordinal}: {e}")
-            })?;
-            let ptx = match compiled.get(&(major, minor)) {
-                Some(ptx) => ptx.clone(),
-                None => {
-                    let ptx = match silent_catch(|| compile_kernel(major, minor)) {
-                        Ok(ptx) => ptx?,
-                        Err(_) => {
-                            return Err("CUDA NVRTC library is not available (need libnvrtc from the CUDA toolkit)".into());
-                        }
-                    };
-                    compiled.insert((major, minor), ptx.clone());
-                    ptx
-                }
-            };
-            let module = ctx
-                .load_module(ptx)
-                .map_err(|e| format!("Failed to load CUDA mining module on {name}: {e}"))?;
-            let mine = module
-                .load_function("mining_main")
-                .map_err(|e| format!("Failed to load mining_main on {name}: {e}"))?;
-            let (regs, local, shared, constant) = (
-                mine.num_regs()?,
-                mine.local_size_bytes()?,
-                mine.shared_size_bytes()?,
-                mine.const_size_bytes()?,
-            );
-            log::info!(
-                target: "cuda_engine",
-                "CUDA device {ordinal}: {name} (sm_{major}{minor}; mining_main uses {regs} registers, {local} B local, {shared} B shared, {constant} B constant)"
-            );
-            if local > 0 {
-                log::warn!(
-                    target: "cuda_engine",
-                    "mining_main spills {local} bytes per thread to local memory on {name}"
+            let result = (|| -> Result<Arc<CudaDevice>, Box<dyn std::error::Error>> {
+                let ctx = CudaContext::new(ordinal).map_err(|e| {
+                    format!("Failed to create CUDA context for device {ordinal}: {e}")
+                })?;
+                ctx.set_blocking_synchronize().map_err(|e| {
+                    format!(
+                        "Failed to enable blocking CUDA synchronization on device {ordinal}: {e}"
+                    )
+                })?;
+                let name = ctx
+                    .name()
+                    .unwrap_or_else(|_| format!("cuda-device-{ordinal}"));
+                let pci_bus_id = format!(
+                    "{:08x}:{:02x}:{:02x}.0",
+                    ctx.attribute(
+                        cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID
+                    )?,
+                    ctx.attribute(
+                        cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_BUS_ID
+                    )?,
+                    ctx.attribute(
+                        cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID
+                    )?,
                 );
+                let (major, minor) = ctx.compute_capability().map_err(|e| {
+                    format!("Failed to query compute capability of CUDA device {ordinal}: {e}")
+                })?;
+                let ptx = match compiled.get(&(major, minor)) {
+                    Some(ptx) => ptx.clone(),
+                    None => {
+                        let ptx = match silent_catch(|| compile_kernel(major, minor)) {
+                            Ok(ptx) => ptx?,
+                            Err(_) => {
+                                return Err("CUDA NVRTC library is not available (need libnvrtc from the CUDA toolkit)".into());
+                            }
+                        };
+                        compiled.insert((major, minor), ptx.clone());
+                        ptx
+                    }
+                };
+                let module = ctx
+                    .load_module(ptx)
+                    .map_err(|e| format!("Failed to load CUDA mining module on {name}: {e}"))?;
+                let mine = module
+                    .load_function("mining_main")
+                    .map_err(|e| format!("Failed to load mining_main on {name}: {e}"))?;
+                let (regs, local, shared, constant) = (
+                    mine.num_regs()?,
+                    mine.local_size_bytes()?,
+                    mine.shared_size_bytes()?,
+                    mine.const_size_bytes()?,
+                );
+                log::info!(
+                    target: "cuda_engine",
+                    "CUDA device {ordinal}: {name} (sm_{major}{minor}; mining_main uses {regs} registers, {local} B local, {shared} B shared, {constant} B constant)"
+                );
+                if local > 0 {
+                    log::warn!(
+                        target: "cuda_engine",
+                        "mining_main spills {local} bytes per thread to local memory on {name}"
+                    );
+                }
+                let id = ctx.uuid()?;
+                let hex: String = id
+                    .bytes
+                    .iter()
+                    .map(|b| format!("{:02x}", *b as u8))
+                    .collect();
+                let uuid = format!(
+                    "GPU-{}-{}-{}-{}-{}",
+                    &hex[..8],
+                    &hex[8..12],
+                    &hex[12..16],
+                    &hex[16..20],
+                    &hex[20..]
+                );
+                Ok(Arc::new(CudaDevice {
+                    uuid,
+                    ctx,
+                    module,
+                    name,
+                    pci_bus_id,
+                }))
+            })();
+            match result {
+                Ok(device) => devices.push(device),
+                Err(err) => {
+                    log::error!("CUDA ordinal {ordinal} unavailable during initialization: {err}");
+                    unavailable.push(format!("CUDA ordinal {ordinal}: {err}"));
+                }
             }
-            devices.push(Arc::new(CudaDevice {
-                ctx,
-                module,
-                name,
-                pci_bus_id,
-            }));
+        }
+        if devices.is_empty() {
+            return Err(format!("No usable CUDA device: {}", unavailable.join("; ")).into());
         }
 
         log::info!(
@@ -189,6 +222,7 @@ impl CudaEngine {
         Ok(Self {
             engine_id: ENGINE_ID_COUNTER.fetch_add(1, Ordering::SeqCst),
             devices,
+            unavailable,
             device_counter: AtomicUsize::new(0),
             batch_size,
             throttle_ms,
@@ -209,6 +243,17 @@ impl CudaEngine {
         self.devices.iter().map(|d| d.pci_bus_id.clone()).collect()
     }
 
+    pub fn bind_worker(&self, index: usize) -> String {
+        let d = &self.devices[index];
+        ASSIGNED_DEVICE.with(|slot| *slot.borrow_mut() = Some((self.engine_id, index)));
+        format!("{} {}", d.uuid, d.pci_bus_id)
+    }
+
+    // Retry only on the original worker thread and its original physical device.
+    pub fn retry_worker(&self) {
+        WORKER_BUFFERS.with(|slot| slot.borrow_mut().take());
+        DEVICE_LOST.with(|slot| *slot.borrow_mut() = None);
+    }
     pub fn clear_worker_resources() {
         WORKER_BUFFERS.with(|b| {
             *b.borrow_mut() = None;

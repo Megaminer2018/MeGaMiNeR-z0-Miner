@@ -14,7 +14,7 @@ pub struct Schedule {
     pub account: Option<String>,
     position: u64,
     file: Option<PathBuf>,
-    tick: Option<Instant>,
+    received_job: bool,
     pub changed: bool,
     pub dev: bool,
     retry: Option<Instant>,
@@ -100,7 +100,7 @@ impl Schedule {
     pub fn begin(&mut self) {
         self.changed = false;
         self.dev = self.due() && self.retry.is_none_or(|at| Instant::now() >= at);
-        self.tick = None;
+        self.received_job = false;
         self.publish();
     }
     fn due(&self) -> bool {
@@ -111,8 +111,8 @@ impl Schedule {
         self.dev = false;
     }
     pub fn job(&mut self) {
-        if self.file.is_some() && self.tick.is_none() {
-            self.tick = Some(Instant::now());
+        if self.file.is_some() {
+            self.received_job = true;
         }
     }
     fn advance(&mut self, ms: u64) {
@@ -126,14 +126,11 @@ impl Schedule {
         self.position = (self.position + ms) % PERIOD;
         self.changed = self.due() != self.dev;
     }
-    pub fn step(&mut self, stop: bool) {
-        if let Some(t) = self.tick {
-            let ms = t.elapsed().as_millis() as u64;
-            self.tick = if stop {
-                None
-            } else {
-                Some(t + Duration::from_millis(ms))
-            };
+    pub fn credit(&mut self, ms: u64, stop: bool) {
+        if self.received_job {
+            if stop {
+                self.received_job = false;
+            }
             self.advance(ms);
             self.publish();
             if stop
@@ -176,7 +173,7 @@ impl Schedule {
         Duration::from_millis((at - self.position).min(1000))
     }
     pub fn waiting(&self) -> bool {
-        self.dev && self.tick.is_none()
+        self.dev && !self.received_job
     }
 }
 #[cfg(test)]
@@ -215,7 +212,7 @@ mod tests {
     #[test]
     fn idle_is_free() {
         let mut s = Schedule::default();
-        s.step(false);
+        s.credit(0, false);
         assert_eq!(s.totals, [0, 0]);
     }
 }
@@ -227,7 +224,7 @@ fn checkpoint_resumes_developer_slice() {
     s.position = START + 5000;
     s.begin();
     s.job();
-    s.step(true);
+    s.credit(321, true);
     let mut restored = Schedule::restore(path.clone()).unwrap();
     restored.begin();
     assert!(restored.dev);

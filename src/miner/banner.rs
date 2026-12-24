@@ -9,37 +9,75 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 enum ColorMode {
     TrueColor,
     Indexed256,
+    Ansi8,
     Plain,
 }
 
 #[derive(Clone, Copy)]
-struct Rgb(u8, u8, u8);
+struct Ink {
+    rgb: [u8; 3],
+    ansi: u8,
+}
 
-const FRAME: Rgb = Rgb(0x00, 0xc9, 0xed);
-const HEADER: Rgb = Rgb(0x8c, 0xea, 0xff);
-const BRAND: Rgb = Rgb(0x00, 0xff, 0xff);
-const LOGO: [Rgb; 7] = [
-    Rgb(0x9c, 0xff, 0xff),
-    Rgb(0x40, 0xea, 0xff),
-    Rgb(0x00, 0xca, 0xff),
-    Rgb(0x00, 0x9a, 0xff),
-    Rgb(0x65, 0x6a, 0xff),
-    Rgb(0xa0, 0x50, 0xff),
-    Rgb(0xd6, 0x5a, 0xff),
+const fn ink(r: u8, g: u8, b: u8, ansi: u8) -> Ink {
+    Ink {
+        rgb: [r, g, b],
+        ansi,
+    }
+}
+
+const FRAME: Ink = ink(0x00, 0xc9, 0xed, 36);
+const HEADER: Ink = ink(0x8c, 0xea, 0xff, 36);
+const BRAND: Ink = ink(0x00, 0xff, 0xff, 36);
+const LOGO: [Ink; 7] = [
+    ink(0x9c, 0xff, 0xff, 36),
+    ink(0x40, 0xea, 0xff, 36),
+    ink(0x00, 0xca, 0xff, 36),
+    ink(0x00, 0x9a, 0xff, 34),
+    ink(0x65, 0x6a, 0xff, 34),
+    ink(0xa0, 0x50, 0xff, 35),
+    ink(0xd6, 0x5a, 0xff, 35),
 ];
-const ENGINE: Rgb = Rgb(0xc7, 0xaa, 0xff);
-const VERSION_COLOR: Rgb = Rgb(0xff, 0xd7, 0x40);
-const GREEN: Rgb = Rgb(0x39, 0xff, 0x75);
+const ENGINE: Ink = ink(0xc7, 0xaa, 0xff, 35);
+const VERSION_COLOR: Ink = ink(0xff, 0xd7, 0x40, 33);
+const GREEN: Ink = ink(0x39, 0xff, 0x75, 32);
+
+pub(super) fn terminal_columns() -> usize {
+    if io::stderr().is_terminal() {
+        if let Ok((columns, _)) = crossterm::terminal::size() {
+            if columns > 0 {
+                return usize::from(columns);
+            }
+        }
+    }
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|columns| *columns > 0)
+        .unwrap_or(80)
+}
 
 fn color_mode(no_color: bool) -> ColorMode {
     if no_color || std::env::var_os("NO_COLOR").is_some() {
         return ColorMode::Plain;
     }
+    let term = std::env::var("TERM").unwrap_or_default();
     match std::env::var("Z0_COLOR").as_deref() {
         Ok("mono") => ColorMode::Plain,
         Ok("256") => ColorMode::Indexed256,
         Ok("truecolor") => ColorMode::TrueColor,
         _ if !io::stderr().is_terminal() => ColorMode::Plain,
+        _ if term == "dumb" || term == "unknown" => ColorMode::Plain,
+        // Screen can inherit COLORTERM from its parent while advertising only eight colors.
+        _ if term.starts_with("screen") || term.starts_with("tmux") => {
+            if term.contains("direct") {
+                ColorMode::TrueColor
+            } else if term.contains("256color") {
+                ColorMode::Indexed256
+            } else {
+                ColorMode::Ansi8
+            }
+        }
         _ if matches!(
             std::env::var("COLORTERM").as_deref(),
             Ok("truecolor" | "24bit")
@@ -47,20 +85,20 @@ fn color_mode(no_color: bool) -> ColorMode {
         {
             ColorMode::TrueColor
         }
-        _ if std::env::var("TERM").unwrap_or_default().contains("256") => ColorMode::Indexed256,
+        _ if term.contains("256") => ColorMode::Indexed256,
+        _ if term.starts_with("xterm") || term == "linux" || term == "ansi" => ColorMode::Ansi8,
         _ => ColorMode::Plain,
     }
 }
 
-fn paint(text: &str, color: Rgb, mode: ColorMode) -> String {
+fn paint(text: &str, color: Ink, mode: ColorMode) -> String {
+    let [r, g, b] = color.rgb;
     match mode {
+        ColorMode::Ansi8 => format!("\x1b[1;{}m{text}\x1b[0m", color.ansi),
         ColorMode::Plain => text.to_owned(),
-        ColorMode::TrueColor => format!(
-            "\x1b[1;38;2;{};{};{}m{text}\x1b[0m",
-            color.0, color.1, color.2
-        ),
+        ColorMode::TrueColor => format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", r, g, b),
         ColorMode::Indexed256 => {
-            let index = 16 + 36 * (color.0 / 43) + 6 * (color.1 / 43) + color.2 / 43;
+            let index = 16 + 36 * (r / 43) + 6 * (g / 43) + b / 43;
             format!("\x1b[1;38;5;{index}m{text}\x1b[0m")
         }
     }
@@ -73,7 +111,7 @@ fn centered(text: &str) -> String {
     format!("{}{}{}", " ".repeat(left), text, " ".repeat(right))
 }
 
-fn boxed(text: &str, color: Rgb, mode: ColorMode) -> String {
+fn boxed(text: &str, color: Ink, mode: ColorMode) -> String {
     let inner = centered(text);
     format!(
         "{}{}{}",
@@ -83,7 +121,7 @@ fn boxed(text: &str, color: Rgb, mode: ColorMode) -> String {
     )
 }
 
-fn logo_row(indent: usize, art: &str, color: Rgb, mode: ColorMode) -> String {
+fn logo_row(indent: usize, art: &str, color: Ink, mode: ColorMode) -> String {
     let inner = format!(
         "{}{}{}",
         " ".repeat(indent),

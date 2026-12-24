@@ -1,14 +1,14 @@
 name: Windows x64 release package
 on:
   push:
-    branches: [build/windows-3.1.7]
+    branches: [build/windows-3.2.0]
 permissions:
   contents: read
 jobs:
   windows:
     runs-on: windows-2022
     env:
-      MEGAMINER_SOURCE_COMMIT: 72c6af6aa7081330c2d443c7b82d6a3bb443d89c
+      MEGAMINER_SOURCE_COMMIT: ${{ github.sha }}
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,9 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+      - name: Use portable build paths
+        shell: pwsh
+        run: '"RUSTFLAGS=--remap-path-prefix=$env:USERPROFILE=/build --remap-path-prefix=$env:GITHUB_WORKSPACE=/src" >> $env:GITHUB_ENV'
       - name: Build optimized CUDA miner
         run: cargo build --locked --release --workspace --target x86_64-pc-windows-msvc --no-default-features --features cuda
       - name: Run Windows release regression suite
@@ -33,7 +36,8 @@ jobs:
           Copy-Item docs -Destination $dir -Recurse
           New-Item -Type Directory "$dir/quantus"
           Copy-Item quantus/LICENSE "$dir/quantus/LICENSE"
-          Copy-Item packaging/windows/WINDOWS.md "$dir/WINDOWS.md"
+          New-Item -Type Directory "$dir/packaging/windows" -Force
+          Copy-Item packaging/windows/WINDOWS.md "$dir/packaging/windows/WINDOWS.md"
           $arc = "$env:RUNNER_TEMP/nvrtc.zip"
           curl.exe -fL --retry 3 https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-13.5.79-archive.zip -o $arc
           if ((Get-FileHash $arc).Hash -ne '0cba2291b38b84a7ef9b848ef55a31505694ad5df34391867cd5105d50c0c910') { throw 'NVRTC download checksum mismatch' }
@@ -45,12 +49,12 @@ jobs:
           if ($builtins.Count -ne 1) { throw 'Expected one NVRTC builtins DLL' }
           Copy-Item $builtins[0].FullName $dir
           Get-ChildItem "$env:RUNNER_TEMP/nvrtc" -Recurse -File -Include 'LICENSE*','EULA*' | ForEach-Object { Copy-Item $_.FullName "$dir/NVIDIA-$($_.Name)" }
-          $name = 'MeGaMiNeR-Z0-Miner-v3.1.7-windows-x64.zip'
+          $name = 'MeGaMiNeR-Z0-Miner-v3.2.0-windows-x64.zip'
           Compress-Archive "$dir/*" $name
           "$((Get-FileHash $name).Hash.ToLower())  $name" | Set-Content -Encoding ascii "$name.sha256"
           $unpacked = "$env:RUNNER_TEMP/unpacked miner"
           Expand-Archive $name $unpacked
-          if ((& "$unpacked/z0-miner.exe" --version) -ne 'z0-miner 3.1.7') { throw 'Packaged version mismatch' }
+          if ((& "$unpacked/z0-miner.exe" --version) -ne 'z0-miner 3.2.0') { throw 'Packaged version mismatch' }
           $env:Z0_ACCOUNT = 'z0wexample.example'
           & "$unpacked/start-miner.cmd" --help
           if ($LASTEXITCODE -ne 0) { throw 'Startup script failed' }
@@ -58,7 +62,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Packaged NVRTC check failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64-3.1.7
+          name: windows-x64-3.2.0
           path: |
             *-windows-x64.zip
             *-windows-x64.zip.sha256

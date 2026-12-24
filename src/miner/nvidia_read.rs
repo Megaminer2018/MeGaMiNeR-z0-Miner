@@ -8,9 +8,9 @@ use std::ffi::{c_char, c_void, CStr, CString};
 type Handle = *mut c_void;
 type Status = i32;
 
-struct Nvml(Library);
+pub(super) struct Nvml(Library);
 impl Nvml {
-    fn open() -> Option<Self> {
+    pub(super) fn open() -> Option<Self> {
         let lib = unsafe {
             Library::new(if cfg!(windows) {
                 "nvml.dll"
@@ -20,7 +20,11 @@ impl Nvml {
         }
         .ok()?;
         let init = unsafe { lib.get::<unsafe extern "C" fn() -> Status>(b"nvmlInit_v2") }.ok()?;
-        (unsafe { init() } == 0).then_some(Self(lib))
+        if unsafe { init() } == 0 {
+            Some(Self(lib))
+        } else {
+            None
+        }
     }
     fn handle(&self, pci: &str) -> Option<Handle> {
         let pci = CString::new(pci).ok()?;
@@ -327,8 +331,8 @@ fn nvapi_sensors(rows: &mut [Value]) -> Option<()> {
     Some(())
 }
 
-pub(super) fn attach(rows: &mut [Value], cached: &[Value]) {
-    if let Some(nvml) = Nvml::open() {
+pub(super) fn attach(nvml: Option<&Nvml>, rows: &mut [Value], cached: &[Value]) {
+    if let Some(nvml) = nvml {
         for row in rows.iter_mut() {
             let Some(pci) = row["pci"].as_str().map(str::to_owned) else {
                 continue;

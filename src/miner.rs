@@ -15,6 +15,9 @@ pub mod endpoint;
 #[path = "miner/engines.rs"]
 pub mod engines;
 mod fee;
+mod health;
+use std::sync::Mutex;
+use std::time::Instant;
 mod monitor;
 mod telemetry;
 mod ui;
@@ -92,6 +95,8 @@ struct Shared {
     generation: AtomicU64,
     /// Set when Workers is dropped: workers leave.
     stop: AtomicBool,
+    health: Vec<Mutex<health::Worker>>,
+    activity: Mutex<health::Activity>,
 }
 
 impl Shared {
@@ -123,15 +128,63 @@ pub struct Workers {
 
 impl Workers {
     pub fn spawn(engines: Vec<Arc<dyn MinerEngine>>, stats: Arc<MinerStats>) -> Self {
+        let mut health: Vec<Mutex<health::Worker>> = engines
+            .iter()
+            .map(|engine| {
+                Mutex::new(health::Worker {
+                    identity: engine.name().to_owned(),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        #[cfg(feature = "cuda")]
+        if let Some(cuda) = engines
+            .iter()
+            .find_map(|e| e.as_any().downcast_ref::<engine_cuda::CudaEngine>())
+        {
+            health.extend(cuda.unavailable.iter().map(|id| {
+                Mutex::new(health::Worker {
+                    identity: id.clone(),
+                    failed: true,
+                    ..Default::default()
+                })
+            }));
+        }
         let shared = Arc::new(Shared {
             job: RwLock::new(None),
             generation: AtomicU64::new(0),
             stop: AtomicBool::new(false),
+            health,
+            activity: Default::default(),
         });
         let (share_tx, shares) = mpsc::unbounded_channel();
-        for engine in engines {
+        #[cfg(feature = "cuda")]
+        let mut next_cuda = 0;
+        for (slot, engine) in engines.into_iter().enumerate() {
             let (shared, tx, stats) = (shared.clone(), share_tx.clone(), stats.clone());
-            std::thread::spawn(move || worker(engine, shared, tx, stats));
+            #[cfg(feature = "cuda")]
+            let binding = engine.as_any().is::<engine_cuda::CudaEngine>().then(|| {
+                let i = next_cuda;
+                next_cuda += 1;
+                i
+            });
+            std::thread::spawn(move || {
+                #[cfg(feature = "cuda")]
+                if let Some(index) = binding {
+                    let cuda = engine
+                        .as_any()
+                        .downcast_ref::<engine_cuda::CudaEngine>()
+                        .unwrap();
+                    shared.health[slot].lock().unwrap().identity = cuda.bind_worker(index);
+                }
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    worker(engine, &shared, slot, tx, stats)
+                }));
+                if result.is_err() {
+                    log::error!("Worker {slot} exited unexpectedly");
+                }
+                shared.health[slot].lock().unwrap().failed = true;
+            });
         }
         Self {
             shared,
@@ -145,6 +198,11 @@ impl Workers {
     fn idle(&mut self) {
         self.connection_epoch = self.connection_epoch.wrapping_add(1);
         self.shared.set_job(None);
+        self.shared
+            .activity
+            .lock()
+            .unwrap()
+            .reset(self.connection_epoch);
         while self.shares.try_recv().is_ok() {}
     }
 }
@@ -158,13 +216,17 @@ impl Drop for Workers {
 
 fn worker(
     engine: Arc<dyn MinerEngine>,
-    shared: Arc<Shared>,
+    shared: &Shared,
+    slot: usize,
     shares: mpsc::UnboundedSender<Share>,
     stats: Arc<MinerStats>,
 ) {
     // Nonces per `search_range` call. The engines report their hash count only when a call
     // returns, so the range is searched in slices of about one second: the hashrate display
     // then follows the device instead of jumping between zero and a multiple.
+    let health = &shared.health[slot];
+    let mut failures = 0u32;
+    let mut last_failure = None::<Instant>;
     let mut slice: u64 = 1 << 16;
     loop {
         if shared.stop.load(Ordering::SeqCst) {
@@ -175,6 +237,7 @@ fn worker(
             (active.clone(), shared.generation.load(Ordering::SeqCst))
         };
         let Some(job) = job else {
+            health.lock().unwrap().since_progress = None;
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
@@ -194,14 +257,36 @@ fn worker(
         loop {
             let slice_end = start.saturating_add(U512::from(slice - 1)).min(end);
             let t0 = std::time::Instant::now();
-            match engine.search_range(
+            health.lock().unwrap().since_progress.get_or_insert(t0);
+            let result = engine.search_range(
                 &ctx,
                 EngineRange {
                     start,
                     end: slice_end,
                 },
                 &cancel,
-            ) {
+            );
+            let count = match &result {
+                EngineStatus::Exhausted { hash_count }
+                | EngineStatus::Cancelled { hash_count }
+                | EngineStatus::Found { hash_count, .. }
+                | EngineStatus::Running { hash_count } => *hash_count,
+                EngineStatus::DeviceLost { .. } => 0,
+            };
+            if count > 0 {
+                let mut state = health.lock().unwrap();
+                state.since_progress = None;
+                state.retrying = false;
+                shared
+                    .activity
+                    .lock()
+                    .unwrap()
+                    .complete(job.connection_epoch, t0, Instant::now());
+                if last_failure.is_some_and(|at| at.elapsed() >= Duration::from_secs(60)) {
+                    failures = 0;
+                }
+            }
+            match result {
                 EngineStatus::Exhausted { hash_count } if slice_end < end => {
                     stats.record_hashes(hash_count);
                     start = slice_end + U512::one();
@@ -239,14 +324,44 @@ fn worker(
                 }
                 EngineStatus::DeviceLost { .. } => {
                     monitor::hardware(device());
-                    log::error!("{} engine lost its device; worker exiting", engine.name());
-                    return;
+                    failures += 1;
+                    let identity = {
+                        let mut state = health.lock().unwrap();
+                        state.retrying = true;
+                        state.identity.clone()
+                    };
+                    log::error!(
+                        "{} device {identity} lost; failure {failures}",
+                        engine.name()
+                    );
+                    if failures > 3 {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_secs(1 << (failures - 1)));
+                    if shared.stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    #[cfg(feature = "cuda")]
+                    if let Some(cuda) = engine.as_any().downcast_ref::<engine_cuda::CudaEngine>() {
+                        cuda.retry_worker();
+                    }
+                    last_failure = Some(Instant::now());
+                    break;
                 }
                 EngineStatus::Running { .. } => {}
             }
         }
     }
 }
+
+#[derive(Debug)]
+pub(super) struct NoWorkers;
+impl std::fmt::Display for NoWorkers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("All mining workers failed or stalled; supervisor restart required")
+    }
+}
+impl std::error::Error for NoWorkers {}
 
 /// Connect to the pool and mine until the connection fails (the workers stop with it).
 pub async fn run(
@@ -272,11 +387,41 @@ pub async fn run_with(
     stats: Arc<MinerStats>,
 ) -> anyhow::Result<()> {
     workers.idle();
-    let result = session(workers, pool, fingerprint, token, account, stats).await;
-    workers.fee.step(true);
+    let shared = workers.shared.clone();
+    let result = tokio::select! {
+        result = session(workers, pool, fingerprint, token, account, stats) => result,
+        () = supervise(&shared) => Err(NoWorkers.into()),
+    };
+    workers
+        .fee
+        .credit(workers.shared.activity.lock().unwrap().take_ms(), true);
     monitor::offline();
     workers.idle();
     result
+}
+
+// This timer remains runnable during a blocked pool write, handshake or read.
+async fn supervise(shared: &Shared) {
+    loop {
+        let now = Instant::now();
+        let states: Vec<_> = shared
+            .health
+            .iter()
+            .map(|slot| {
+                let state = slot.lock().unwrap();
+                (state.identity.clone(), state.status(now))
+            })
+            .collect();
+        let all_failed = !states.is_empty()
+            && states
+                .iter()
+                .all(|(_, s)| matches!(*s, "stalled" | "failed"));
+        monitor::workers(states);
+        if all_failed {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 async fn session(
@@ -316,8 +461,8 @@ async fn session(
     let mut jobs: HashMap<u64, Weak<ActiveJob>> = HashMap::new();
     loop {
         tokio::select! {
-            _=tokio::time::sleep_until(deadline), if workers.fee.account.is_some() => {
-                workers.fee.step(false);
+            _=tokio::time::sleep_until(deadline) => {
+                workers.fee.credit(shared.activity.lock().unwrap().take_ms(), false);
                 deadline=tokio::time::Instant::now()+workers.fee.remaining();
                 if workers.fee.changed {return Ok(());}
                 if workers.fee.waiting() && opened.elapsed()>Duration::from_secs(12){anyhow::bail!("no developer job");}
@@ -431,8 +576,14 @@ impl SharePipeline {
             self.queued.entry(id).or_default().push_back(share);
             None
         } else {
-            self.in_flight
-                .insert(id, (share.device, std::time::Instant::now(), share.job.share_target));
+            self.in_flight.insert(
+                id,
+                (
+                    share.device,
+                    std::time::Instant::now(),
+                    share.job.share_target,
+                ),
+            );
             Some(share)
         }
     }
@@ -453,8 +604,14 @@ impl SharePipeline {
             None
         };
         if let Some(ref share) = next {
-            self.in_flight
-                .insert(id, (share.device, std::time::Instant::now(), share.job.share_target));
+            self.in_flight.insert(
+                id,
+                (
+                    share.device,
+                    std::time::Instant::now(),
+                    share.job.share_target,
+                ),
+            );
         }
         if self.queued.get(&id).is_some_and(|q| q.is_empty()) {
             self.queued.remove(&id);

@@ -381,3 +381,64 @@ async fn fee_switch_separates_accounts_and_recovers_after_disconnect() {
     .expect("account switch timed out");
     client.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lost_or_hung_worker_leaves_peer_productive_and_accounted() {
+    let (server, fingerprint) = pool();
+    let addr = server.local_addr().unwrap();
+    let (tx_bad, mut bad) = mpsc::unbounded_channel();
+    let (tx_good, mut good) = mpsc::unbounded_channel();
+    let stats = Arc::new(MinerStats::default());
+    let mut workers = Workers::spawn(
+        vec![
+            Arc::new(ControlledEngine(tx_bad)),
+            Arc::new(ControlledEngine(tx_good)),
+        ],
+        stats.clone(),
+    );
+    let shared = workers.shared.clone();
+    let client = tokio::spawn(async move {
+        run_with(&mut workers, addr, &fingerprint, "test", "worker", stats).await
+    });
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let (_conn, mut send, mut recv) = accept(&server).await;
+        proto::write_message(&mut send, &job(1, 2)).await.unwrap();
+        let pending = bad.recv().await.unwrap();
+        shared.health[0].lock().unwrap().since_progress = Some(Instant::now() - health::STALL);
+        // The other device must keep submitting under a stalled peer.
+        let nonce = good.recv().await.unwrap().found();
+        assert_eq!(
+            proto::read_message(&mut recv).await.unwrap(),
+            PoolMessage::Share {
+                job_id: 1,
+                nonce: hex::encode(nonce)
+            }
+        );
+        proto::write_message(
+            &mut send,
+            &PoolMessage::ShareAck {
+                job_id: 1,
+                accepted: true,
+                reason: None,
+                found: vec![],
+            },
+        )
+        .await
+        .unwrap();
+        pending
+            .reply
+            .send(EngineStatus::DeviceLost { hash_count: 0 })
+            .unwrap();
+        // The original thread retries a returned failure. A blocked native call
+        // never causes a second worker to run on the same card.
+        let retry = bad.recv().await.unwrap();
+        let healthy = good.recv().await.unwrap();
+        for slot in &shared.health {
+            slot.lock().unwrap().since_progress = Some(Instant::now() - health::STALL);
+        }
+        assert!(client.await.unwrap().unwrap_err().is::<NoWorkers>());
+        drop((retry, healthy));
+    })
+    .await
+    .unwrap();
+}
