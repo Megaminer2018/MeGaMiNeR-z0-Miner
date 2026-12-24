@@ -122,10 +122,10 @@ fn render(width: usize, mode: ColorMode) -> String {
         boxed("MeGaMiNeR", BRAND, mode),
         logo_row(17, "ZZZZZZZZZZZ     00000000", LOGO[0], mode),
         logo_row(26, "ZZ    00      00", LOGO[1], mode),
-        logo_row(24, "ZZ    00      00", LOGO[2], mode),
-        logo_row(22, "ZZ    00      00", LOGO[3], mode),
-        logo_row(20, "ZZ    00      00", LOGO[4], mode),
-        logo_row(18, "ZZ    00      00", LOGO[5], mode),
+        logo_row(24, "ZZ      00      00", LOGO[2], mode),
+        logo_row(22, "ZZ        00      00", LOGO[3], mode),
+        logo_row(20, "ZZ          00      00", LOGO[4], mode),
+        logo_row(18, "ZZ            00      00", LOGO[5], mode),
         logo_row(17, "ZZZZZZZZZZZ     00000000", LOGO[6], mode),
         boxed("QPoW / CUDA ENGINE", ENGINE, mode),
         boxed(&format!("VERSION {VERSION}"), VERSION_COLOR, mode),
@@ -200,6 +200,10 @@ mod tests {
         assert!(logo.iter().all(|line| line.len() == WIDTH));
         assert!(logo[0].contains("ZZZZZZZZZZZ     00000000"));
         assert!(logo[6].contains("ZZZZZZZZZZZ     00000000"));
+        for row in &logo[1..6] {
+            assert_eq!(row.find('0'), Some(33));
+            assert_eq!(&row[33..43], "00      00");
+        }
         assert!(logo[1].find("ZZ").unwrap() > logo[5].find("ZZ").unwrap());
     }
 
