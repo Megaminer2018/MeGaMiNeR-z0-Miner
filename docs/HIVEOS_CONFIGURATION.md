@@ -115,3 +115,7 @@ The HiveOS installer can rewrite legacy paths in integration scripts; compare
 any modified script with the archive before accepting the installation.
 
 If HiveOS shows the miner as online while a GPU is idle, check the dashboard worker status and device log.
+
+## Source and customization
+
+[Flight sheet handling](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/hive/h-config.sh) · [worker registration](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/hive/h-run.sh) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)
