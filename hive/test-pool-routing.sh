@@ -32,6 +32,11 @@ for CUSTOM_URL in stratum+tcp://example.invalid:23335 stratum+ssl://second.inval
     diff -u <(printf '%s\n' --engine cuda --pool "$CUSTOM_URL" --account "$CUSTOM_TEMPLATE") "$work/args"
     [[ ! -e "$TRACE" ]]
 done
+CUSTOM_URL=stratum+tcp://third.invalid:23335
+if bash ./h-run.sh > "$work/args"; then exit 1; fi
+printf '%s\n' z0wfixture.rig > wallet
+if bash ./h-run.sh > "$work/args"; then exit 1; fi
+[[ ! -e "$TRACE" ]]
 CUSTOM_URL='unsupported://example.invalid'
 if bash ./h-config.sh; then exit 1; fi
 [[ ! -s wallet && ! -e "$TRACE" ]]

@@ -41,6 +41,7 @@ pool_args=()
 if [[ $identity == @pool-v1 ]]; then
     mapfile -t fields < "$CUSTOM_CONFIG_FILENAME"
     [[ ${#fields[@]} == 4 && -n ${fields[2]} && -z $configured_address ]] || fail 'Invalid independent pool configuration'
+    [[ -z ${CUSTOM_URL:-} || ${CUSTOM_URL%/} == "${fields[1]%/}" ]] || fail 'Pool changed; regenerate the flight sheet configuration'
     pool_args=(--pool "${fields[1]}" --account "${fields[2]}")
     unset Z0_ADDRESS Z0_POOL_TOKEN Z0_STRATUM_PASSWORD
     case "${fields[1]}" in
@@ -49,6 +50,7 @@ if [[ $identity == @pool-v1 ]]; then
         *) fail 'Unsupported independent pool protocol' ;;
     esac
 else
+    [[ -z ${CUSTOM_URL:-} || ${CUSTOM_URL%/} == https://pool.z0.network ]] || fail 'Independent flight sheet requires its generated pool configuration'
     wallet=${identity%%.*}
     rig=rig
     if [[ $identity == *.* ]]; then rig=${identity#*.}; fi

@@ -1,5 +1,8 @@
 name: Build and attest release candidate
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/release-candidate/*']
 permissions:
   contents: read
 jobs:
@@ -138,6 +141,7 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: candidate/*
+          create-storage-record: false
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verified-candidate

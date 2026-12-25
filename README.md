@@ -14,7 +14,7 @@ An exact repeat of the active job now causes **zero search restarts**, down from
 
 Use the one-hour or six-hour hashrate to check sustained throughput. Compare pool-accepted user work over the same elapsed time and share difficulty when tuning a rig. The Devices panel pairs each GPU’s local MH/s with its power and temperature so you can see which card contributes work efficiently. MH/s/W uses GPU board power. A plug-in meter measures power for the whole rig.
 
-## Quick start
+## Installation after release
 
 1. Choose the Windows x64 ZIP, HiveOS custom miner or Linux x86-64 archive from the [release page](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases). Download the matching SHA-256 file and verify the archive before extracting it.
 2. On Windows, extract the complete [Windows ZIP](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.1/MeGaMiNeR-Z0-Miner-v4.0.1-windows-x64.zip) and follow the [Windows setup guide](packaging/windows/WINDOWS.md). On HiveOS, use the [illustrated flight sheet guide](docs/HIVEOS_CONFIGURATION.md). On Linux, open the extracted directory and run the following, replacing the example with your registered Z0 Worker ID and rig name.
@@ -27,7 +27,7 @@ Use the one-hour or six-hour hashrate to check sustained throughput. Compare poo
 
 ![HiveOS Custom configuration window showing the miner name, wallet template, pool URL and extra arguments](docs/hiveos-flight-sheet.png)
 
-The screenshot shows an older, truncated installation URL. For **Installation URL**, copy the complete v4.0.1 address below:
+The screenshot shows an older, truncated installation URL. After V4.0.1 is published, use the complete versioned address below for **Installation URL**:
 
 ```text
 https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.1/megaminer-z0-4.0.1.tar.gz
