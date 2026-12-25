@@ -153,7 +153,7 @@ wrapper; it rejects arbitrary CLI arguments.
 | `--gpu-batch` | Sets nonces per GPU launch; default CUDA `8388608`, wgpu `4194304`. | Positive integer; example `--gpu-batch 8388608`. Alias: `--cuda-batch`. | Check stability and accepted shares. Restore the engine default if the GPU reports errors. |
 | `--gpu-throttle-ms` | Pauses between GPU launches; default `0` ms. | Zero or a positive number of milliseconds; example `--gpu-throttle-ms 10`. | Check hashrate and desktop responsiveness. Remove the option to restore zero. |
 | `--allow-integrated` | Allows integrated GPUs when a discrete GPU is present; default off. | Add `--allow-integrated` to enable. | Check the GPU rows and selected device indices. Remove the option to disable. |
-| `--pool-site` / `--pool` | Selects pool website or direct QUIC pool endpoint; default is the network's official site and its QPoW lane. | Example website: `--pool-site https://pool.z0.network`; direct address: `--pool host:port`. | Check Pool and connection status. Do not use SHA256D or Scrypt endpoints for QPoW. |
+| `--pool-site` / `--pool` | Select the QPoW endpoint. Default is the official mainnet discovery site. See [Pool configuration](POOL_CONFIGURATION.md) for independent QUIC sites and Stratum validation status. | Use a registered account for that operator. |
 | `--pool-cert-sha256` / `--pool-cert-sha256-file` | Supplies the pool certificate fingerprint; default is discovered from the pool site. | A 64-character hex fingerprint or a file containing it. The options conflict. | Check pool connection errors and compare the fingerprint with the pool's published value. |
 | `--token` / `Z0_POOL_TOKEN` / `--token-file` | Supplies a pool miner token when required; no default. | Use the pool-issued token or a file containing it. The direct and file options conflict. | Keep the token private. If authentication fails, obtain a current token from the pool. |
 | `--reconnect-secs` | Wait between reconnect attempts; default `5` seconds. | Non-negative integer; `0` exits instead of reconnecting. | Check connection events. Restore `5` if automatic recovery is desired. |
@@ -204,3 +204,7 @@ example `0A`). An unsupported driver query remains N/A. The extended view
 shows configured and measured clocks separately. All values are read-only.
 
 GPU worker recovery is automatic. A returned device error has a bounded retry budget. Keep the normal HiveOS file descriptor limit for this release.
+
+## Source and customization
+
+[Command-line options](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/964998a5a8ca43c93e862dcd6e85659815800c5e/src/miner/cli.rs) · [fee schedule](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/964998a5a8ca43c93e862dcd6e85659815800c5e/src/miner/fee.rs) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)

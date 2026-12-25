@@ -11,3 +11,7 @@ start-miner.cmd
 ```
 
 Use `z0-miner.exe --help` to inspect options. Check the GPU rows and wait for a pool-accepted share. Live Windows GPU mining has not yet been verified for this version.
+
+## Source and customization
+
+[Windows build](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/964998a5a8ca43c93e862dcd6e85659815800c5e/.github/workflows/release-candidate.yml) · [launcher](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/964998a5a8ca43c93e862dcd6e85659815800c5e/packaging/windows/start-miner.cmd) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)

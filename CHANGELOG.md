@@ -7,6 +7,8 @@
 
 ## 4.0.0
 
+[Source and upstream credits](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md) · [Changes since 3.2.0](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/compare/v3.2.0...v4.0.0)
+
 - Workers continue an existing search when the pool repeats the same active job. Replacement jobs still trigger a switch.
 - Run the new `selftest` command to compare every visible CUDA GPU with CPU reference results before mining.
 

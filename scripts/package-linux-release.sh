@@ -22,7 +22,7 @@ copy_licenses() {
   install -m 0644 "$root/quantus/LICENSE" "$dest/quantus/LICENSE"
   install -m 0644 "$root/README.md" "$root/CHANGELOG.md" "$dest/"
   mkdir -p "$dest/docs"
-  install -m 0644 "$root/docs/POOL_CONFIGURATION.md" "$root/docs/VERIFICATION.md" "$root/docs/LICENSE.LACT" "$root/docs/CONFIGURATION.md" "$root/docs/INSTALLATION.md" "$root/docs/HIVEOS_CONFIGURATION.md" "$root/docs/NVIDIA_DRIVERS.md" "$dest/docs/"
+  install -m 0644 "$root/docs/SOURCES.md" "$root/docs/DEPENDENCIES.md" "$root/docs/POOL_CONFIGURATION.md" "$root/docs/VERIFICATION.md" "$root/docs/LICENSE.LACT" "$root/docs/CONFIGURATION.md" "$root/docs/INSTALLATION.md" "$root/docs/HIVEOS_CONFIGURATION.md" "$root/docs/NVIDIA_DRIVERS.md" "$dest/docs/"
   mkdir -p "$dest/packaging/windows"
   install -m 0644 "$root/packaging/windows/WINDOWS.md" "$dest/packaging/windows/"
   install -m 0644 "$root/docs/hiveos-flight-sheet.png" "$dest/docs/"

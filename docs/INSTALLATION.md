@@ -64,3 +64,7 @@ A pool connection can remain online while a GPU has stopped completing searches.
 ### Linux C library
 
 The Linux x86-64 package targets GLIBC 2.35 and newer. To check your installation, run `getconf GNU_LIBC_VERSION`. Keep the distribution's own C library installed. Use the package for your platform and keep the bundled CUDA runtime libraries alongside the miner.
+
+## Source and customization
+
+[Linux build](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/964998a5a8ca43c93e862dcd6e85659815800c5e/scripts/build-linux-release.sh) · [package contents](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/964998a5a8ca43c93e862dcd6e85659815800c5e/scripts/package-linux-release.sh) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)

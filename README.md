@@ -4,6 +4,12 @@ Mine Z0 with NVIDIA CUDA and follow each GPU from its first job to its accepted 
 
 **V4.0.1 is in development.** The V4.0.0 assets remain available on the [stable release page](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/tag/v4.0.0). For routing and validation status, see [Pool configuration](docs/POOL_CONFIGURATION.md).
 
+## Source and customization
+
+MeGaMiNeR extends [Z0 Network’s Rust miner](https://github.com/z0-Network/z0-Miner) and [Quantus Network’s mining engines](https://github.com/Quantus-Network/quantus-miner). The 4.0.1 candidate retains the upstream CUDA kernel and proof-of-work core. MeGaMiNeR changes the Rust worker logic and adds a dashboard, GPU health monitoring, fee tracking and HiveOS integration.
+
+[Find the code to customize](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md) · [Browse dependency sources](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/DEPENDENCIES.md) · [View the V4.0.0 baseline](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/tree/ed974246123137f451c8b682e6832d4a3797eba8) · [Read the attribution notice](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/NOTICE)
+
 ## What changes in V4
 
 If the pool repeats the same active job, the CUDA workers keep their place. They can switch when the pool sends replacement work. You can also check every visible GPU against the miner’s CPU reference before connecting to a pool. From the extracted Linux directory run `LD_LIBRARY_PATH=./lib ./z0-miner selftest`. On Windows run `.\z0-miner.exe selftest` from the extracted folder. Each passing device prints its PCI address and the number of reference vectors checked.
