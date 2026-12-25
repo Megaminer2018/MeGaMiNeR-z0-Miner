@@ -90,6 +90,8 @@ pub struct MinerStats {
 }
 
 struct Shared {
+    // Includes repeat announcements that intentionally keep the active search running.
+    job_announcements: AtomicU64,
     job: RwLock<Option<Arc<ActiveJob>>>,
     /// Bumped on every new job; engines cancel when it changes.
     generation: AtomicU64,
@@ -102,6 +104,15 @@ struct Shared {
 impl Shared {
     fn set_job(&self, job: Option<Arc<ActiveJob>>) {
         let mut active = self.job.write().unwrap();
+        if let Some(incoming) = &job {
+            self.job_announcements.fetch_add(1, Ordering::Relaxed);
+            if active
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, incoming))
+            {
+                return;
+            }
+        }
         // Publish the job and its generation under the same lock so a worker
         // cannot tag an old job with the replacement's generation.
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -153,6 +164,7 @@ impl Workers {
         let shared = Arc::new(Shared {
             job: RwLock::new(None),
             generation: AtomicU64::new(0),
+            job_announcements: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             health,
             activity: Default::default(),

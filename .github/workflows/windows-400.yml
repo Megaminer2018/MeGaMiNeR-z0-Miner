@@ -1,7 +1,7 @@
 name: Windows x64 release package
 on:
   push:
-    branches: [build/windows-3.2.0]
+    branches: [build/windows-4.0.0-stable]
 permissions:
   contents: read
 jobs:
@@ -49,12 +49,12 @@ jobs:
           if ($builtins.Count -ne 1) { throw 'Expected one NVRTC builtins DLL' }
           Copy-Item $builtins[0].FullName $dir
           Get-ChildItem "$env:RUNNER_TEMP/nvrtc" -Recurse -File -Include 'LICENSE*','EULA*' | ForEach-Object { Copy-Item $_.FullName "$dir/NVIDIA-$($_.Name)" }
-          $name = 'MeGaMiNeR-Z0-Miner-v3.2.0-windows-x64.zip'
+          $name = 'MeGaMiNeR-Z0-Miner-v4.0.0-windows-x64.zip'
           Compress-Archive "$dir/*" $name
           "$((Get-FileHash $name).Hash.ToLower())  $name" | Set-Content -Encoding ascii "$name.sha256"
           $unpacked = "$env:RUNNER_TEMP/unpacked miner"
           Expand-Archive $name $unpacked
-          if ((& "$unpacked/z0-miner.exe" --version) -ne 'z0-miner 3.2.0') { throw 'Packaged version mismatch' }
+          if ((& "$unpacked/z0-miner.exe" --version) -ne 'z0-miner 4.0.0') { throw 'Packaged version mismatch' }
           $env:Z0_ACCOUNT = 'z0wexample.example'
           & "$unpacked/start-miner.cmd" --help
           if ($LASTEXITCODE -ne 0) { throw 'Startup script failed' }
@@ -62,7 +62,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Packaged NVRTC check failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64-3.2.0
+          name: windows-x64-4.0.0
           path: |
             *-windows-x64.zip
             *-windows-x64.zip.sha256

@@ -46,6 +46,9 @@ enum Command {
     },
     /// Measure the raw hashrate per engine and device, with and without the z0 nonce prefix.
     Benchmark(BenchArgs),
+    /// Compare each visible CUDA device against the CPU reference and known test vectors.
+    #[cfg(feature = "cuda")]
+    Selftest,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -688,6 +691,36 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
     })
 }
 
+#[cfg(feature = "cuda")]
+fn cuda_selftest() -> anyhow::Result<()> {
+    use primitive_types::U512;
+    let engine =
+        engine_cuda::CudaEngine::try_new(256, 0).map_err(|err| anyhow::anyhow!("{err}"))?;
+    for (index, pci) in engine.device_pci_bus_ids().iter().enumerate() {
+        for (i, vector) in pow_core::NONCE_HASH_KVS.iter().enumerate() {
+            let mut header = [0; 32];
+            hex::decode_to_slice(vector.header.trim_start_matches("0x"), &mut header)?;
+            let start = U512::from_big_endian(&hex::decode(vector.nonce.trim_start_matches("0x"))?);
+            let expected =
+                U512::from_big_endian(&hex::decode(vector.hash.trim_start_matches("0x"))?);
+            let ctx = engine.prepare_context(header, U512::one());
+            let values = engine
+                .hash_nonces_on_device(index, header, start, 1)
+                .map_err(|err| anyhow::anyhow!("GPU {index} ({pci}): {err}"))?;
+            anyhow::ensure!(
+                values.as_slice() == [expected]
+                    && expected == pow_core::hash_from_nonce(&ctx, start),
+                "GPU {index} ({pci}) or CPU mismatch on vector {i}"
+            );
+        }
+        println!(
+            "GPU {index} ({pci}): {} CUDA/CPU reference vectors passed",
+            pow_core::NONCE_HASH_KVS.len()
+        );
+    }
+    Ok(())
+}
+
 /// Entry point of the `z0-miner` binary.
 pub fn main() -> anyhow::Result<()> {
     // The upstream engines log every search call at info level; keep them to warnings unless
@@ -702,6 +735,8 @@ pub fn main() -> anyhow::Result<()> {
     match cli.command {
         Some(Command::Devices { json }) => devices(json),
         Some(Command::Benchmark(args)) => benchmark(args),
+        #[cfg(feature = "cuda")]
+        Some(Command::Selftest) => cuda_selftest(),
         None => mine(cli.mine),
     }
 }

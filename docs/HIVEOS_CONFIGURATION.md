@@ -11,7 +11,7 @@
 |---|---|
 | Miner | Custom |
 | Custom miner name | `megaminer-z0` |
-| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.2.0/megaminer-z0-3.2.0.tar.gz` |
+| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz` |
 | Hash algorithm | Leave unselected |
 | Wallet | Your registered Z0 Worker ID or configured Z0 wallet |
 | Wallet and worker template | `%WAL%.%WORKER_NAME%` |
@@ -46,10 +46,10 @@ On the HiveOS shell, download the `.sha256` file beside the archive and verify
 it before installation:
 
 ```bash
-sha256sum -c megaminer-z0-3.2.0.tar.gz.sha256
+sha256sum -c megaminer-z0-4.0.0.tar.gz.sha256
 ```
 
-The checksum file must be downloaded from the same V3.2.0 GitHub release as
+The checksum file must be downloaded from the same V4.0.0 GitHub release as
 the archive.
 
 ## Clock and power information
@@ -71,7 +71,7 @@ PL shows a configured limit with C or the effective driver limit with E. MV show
 - If a driver update causes a problem, follow the rollback steps in
   [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
 
-### Keep your theme and developer time when upgrading to 3.2.0
+### Keep your theme and developer time when upgrading to 4.0.0
 
 HiveOS removes the previous custom miner directory when it installs a different
 archive or when you force installation. This package stores theme and fee checkpoints

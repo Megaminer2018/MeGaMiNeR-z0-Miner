@@ -151,10 +151,10 @@ async fn replaced_job(reconnect: bool, replacements: Vec<PoolMessage>, forward_o
             };
             new_id = j.job_id;
             new_header = proto::hex32(&j.pre_hash).unwrap();
-            let generation = shared.generation.load(Ordering::SeqCst);
+            let announcements = shared.job_announcements.load(Ordering::Relaxed);
             proto::write_message(&mut send, &replacement).await.unwrap();
-            // Wait for each publication, including identical job announcements.
-            while shared.generation.load(Ordering::SeqCst) == generation {
+            // Receipt and cancellation are distinct for an exact repeat.
+            while shared.job_announcements.load(Ordering::Relaxed) == announcements {
                 tokio::task::yield_now().await;
             }
         }
@@ -380,6 +380,33 @@ async fn fee_switch_separates_accounts_and_recovers_after_disconnect() {
     .await
     .expect("account switch timed out");
     client.abort();
+}
+
+#[test]
+fn active_repeat_preserves_search_but_replaced_or_reconnected_job_cancels() {
+    let shared = Shared {
+        job: RwLock::new(None),
+        generation: AtomicU64::new(0),
+        job_announcements: AtomicU64::new(0),
+        stop: AtomicBool::new(false),
+        health: Vec::new(),
+        activity: Default::default(),
+    };
+    let PoolMessage::Job(raw) = job(7, 1) else {
+        unreachable!()
+    };
+    let first = Arc::new(ActiveJob::parse(&raw, 1).unwrap());
+    shared.set_job(Some(first.clone()));
+    shared.set_job(Some(first));
+    assert_eq!(shared.generation.load(Ordering::SeqCst), 1);
+    let mut update = raw.clone();
+    update.share_target = hex::encode([0x7f; 64]);
+    shared.set_job(Some(Arc::new(ActiveJob::parse(&update, 1).unwrap())));
+    assert_eq!(shared.generation.load(Ordering::SeqCst), 2);
+    shared.set_job(None);
+    shared.set_job(Some(Arc::new(ActiveJob::parse(&update, 2).unwrap())));
+    assert_eq!(shared.generation.load(Ordering::SeqCst), 4);
+    assert_eq!(shared.job_announcements.load(Ordering::Relaxed), 4);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

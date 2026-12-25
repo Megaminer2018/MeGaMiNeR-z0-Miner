@@ -1,3 +1,8 @@
+# Changes in 4.0.0
+
+- Workers continue an existing search when the pool repeats the same active job. Replacement jobs still trigger a switch.
+- Run the new `selftest` command to compare every visible CUDA GPU with CPU reference results before mining.
+
 # Changes in 3.2.0
 
 - The neon Z0 splash stays visible for 30 seconds in HiveOS Screen while the miner connects and starts work. Press a key to open the dashboard early.

@@ -276,11 +276,22 @@ impl CudaEngine {
         start: U512,
         count: u32,
     ) -> Result<Vec<U512>, Box<dyn std::error::Error>> {
+        self.hash_nonces_on_device(0, header, start, count)
+    }
+
+    /// Exercise the same diagnostic kernel on the selected visible CUDA device.
+    pub fn hash_nonces_on_device(
+        &self,
+        index: usize,
+        header: [u8; 32],
+        start: U512,
+        count: u32,
+    ) -> Result<Vec<U512>, Box<dyn std::error::Error>> {
+        let device = self.devices.get(index).ok_or("unknown CUDA device")?;
         if count == 0 {
             return Ok(Vec::new());
         }
-        let device = &self.devices[0];
-        let mut buffers = create_buffers(self.engine_id, 0, device, count)?;
+        let mut buffers = create_buffers(self.engine_id, index, device, count)?;
         let nonce_be = start.to_big_endian();
         let mid = pow_core::mining_midstate_u32s(header, nonce_be[..32].try_into().unwrap());
         let start_limbs = pow_core::u512_to_le_u32s(start);

@@ -4,25 +4,25 @@
 
 1. Confirm that the computer has a supported NVIDIA GPU and driver. Follow
    [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
-2. Download the package for the correct platform from the V3.2.0 release.
+2. Download the package for the correct platform from the V4.0.0 release.
 3. Verify its SHA-256 checksum before extraction.
 
 ## Linux x86-64
 
-1. Download `MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64.tar.gz` and its `.sha256`
+1. Download `MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64.tar.gz` and its `.sha256`
    file into the same folder.
 2. Verify the archive:
 
    ```bash
-   sha256sum -c MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64.tar.gz.sha256
+   sha256sum -c MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64.tar.gz.sha256
    ```
 
 3. Extract it, enter the extracted directory, then set your registered Z0
    Worker ID and optional worker name:
 
    ```bash
-   tar -xzf MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64.tar.gz
-   cd MeGaMiNeR-Z0-Miner-v3.2.0-linux-x86_64
+   tar -xzf MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64.tar.gz
+   cd MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64
    export Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig'
    ./start-miner.sh
    ```
@@ -42,7 +42,7 @@ The screenshot shows an older, truncated installation URL. Copy **Installation U
 | Field | Enter |
 |---|---|
 | Custom miner name | `megaminer-z0` |
-| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.2.0/megaminer-z0-3.2.0.tar.gz` |
+| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz` |
 | Hash algorithm | Leave unselected |
 | Wallet and worker template | `%WAL%.%WORKER_NAME%` |
 | Pool URL | `https://pool.z0.network` |

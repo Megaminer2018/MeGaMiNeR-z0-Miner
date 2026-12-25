@@ -1,11 +1,21 @@
-# MeGaMiNeR Z0 Miner 3.2.0
+# MeGaMiNeR Z0 Miner 4.0.0
 
 Mine Z0 with NVIDIA CUDA and follow each GPU from its first job to its accepted shares. The Rust terminal dashboard puts pool acknowledgments, clocks, power and temperature beside each device’s hashrate. GPU settings are read-only.
+
+## What changes in V4
+
+If the pool repeats the same active job, the CUDA workers keep their place. They can switch when the pool sends replacement work. You can also check every visible GPU against the miner’s CPU reference before connecting to a pool. From the extracted Linux directory run `LD_LIBRARY_PATH=./lib ./z0-miner selftest`. On Windows run `.\z0-miner.exe selftest` from the extracted folder. Each passing device prints its PCI address and the number of reference vectors checked.
+
+### Fewer interruptions and clearer measurements
+
+An exact repeat of the active job now causes **zero search restarts**, down from one per repeat. The GPU continues the work it already has. A new target or replacement job still takes effect. How often a pool repeats jobs determines how often this saves a restart.
+
+Use the one-hour or six-hour hashrate to check sustained throughput. Compare pool-accepted user work over the same elapsed time and share difficulty when tuning a rig. The Devices panel pairs each GPU’s local MH/s with its power and temperature so you can see which card contributes work efficiently. MH/s/W uses GPU board power. A plug-in meter measures power for the whole rig.
 
 ## Quick start
 
 1. Choose the Windows x64 ZIP, HiveOS custom miner or Linux x86-64 archive from the [release page](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases). Download the matching SHA-256 file and verify the archive before extracting it.
-2. On Windows, extract the complete [Windows ZIP](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.2.0/MeGaMiNeR-Z0-Miner-v3.2.0-windows-x64.zip) and follow the [Windows setup guide](packaging/windows/WINDOWS.md). On HiveOS, use the [illustrated flight sheet guide](docs/HIVEOS_CONFIGURATION.md). On Linux, open the extracted directory and run the following, replacing the example with your registered Z0 Worker ID and rig name.
+2. On Windows, extract the complete [Windows ZIP](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/MeGaMiNeR-Z0-Miner-v4.0.0-windows-x64.zip) and follow the [Windows setup guide](packaging/windows/WINDOWS.md). On HiveOS, use the [illustrated flight sheet guide](docs/HIVEOS_CONFIGURATION.md). On Linux, open the extracted directory and run the following, replacing the example with your registered Z0 Worker ID and rig name.
 
    ```sh
    Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig' ./start-miner.sh
@@ -15,10 +25,10 @@ Mine Z0 with NVIDIA CUDA and follow each GPU from its first job to its accepted 
 
 ![HiveOS Custom configuration window showing the miner name, wallet template, pool URL and extra arguments](docs/hiveos-flight-sheet.png)
 
-The screenshot shows an older, truncated installation URL. For **Installation URL**, copy the complete v3.2.0 address below:
+The screenshot shows an older, truncated installation URL. For **Installation URL**, copy the complete v4.0.0 address below:
 
 ```text
-https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v3.2.0/megaminer-z0-3.2.0.tar.gz
+https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz
 ```
 
 The neon startup banner adapts to the terminal’s color palette and stays visible for 30 seconds while the miner connects and starts work. Press a key to open the dashboard early. Use `--no-banner` to go straight to the dashboard.
