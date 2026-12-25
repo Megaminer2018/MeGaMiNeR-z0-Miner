@@ -6,13 +6,14 @@ from pathlib import Path
 import pty
 import subprocess
 import sys
+import struct
 import termios
 
 
 def capture(binary, width):
     master, slave = pty.openpty()
     try:
-        termios.tcsetwinsize(slave, (30, width))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, width, 0, 0))
 
         def attach_terminal():
             os.setsid()

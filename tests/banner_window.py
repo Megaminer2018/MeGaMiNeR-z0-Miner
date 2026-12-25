@@ -9,6 +9,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import struct
 import termios
 import time
 
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory() as temp:
         args += ["--engine", "cpu", "--cpu-workers", "1"]
     for skip in (False, True):
         master, slave = pty.openpty()
-        termios.tcsetwinsize(slave, (35, 120))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 35, 120, 0, 0))
         def attach():
             os.setsid()
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
