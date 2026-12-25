@@ -1,6 +1,6 @@
 # Verify a release candidate
 
-Download all four candidate archives, `release-manifest.json` and `SHA256SUMS` from the same build. Use the source commit supplied independently by the release maintainer. Verify that the release tag resolves to that commit in a clean clone. An annotated tag must be peeled to its commit.
+Download all four candidate archives, their matching `.sha256` files, `release-manifest.json` and `SHA256SUMS` from the same build. Use the source commit supplied independently by the release maintainer. Verify that the release tag resolves to that commit in a clean clone. An annotated tag must be peeled to its commit.
 
 ```sh
 git fetch origin tag v4.0.1

@@ -578,6 +578,22 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
     })
 }
 
+// Build all fee credentials from a single independently discovered official lane.
+fn fee_credentials(lane: super::endpoint::Lane) -> anyhow::Result<(String, String, String)> {
+    let address = lane.address();
+    anyhow::ensure!(
+        lane.network == "z0-main" && address == "mine.z0.network:7777",
+        "invalid official fee endpoint"
+    );
+    let pin = lane
+        .cert_sha256
+        .ok_or_else(|| anyhow::anyhow!("missing official certificate pin"))?;
+    let token = lane
+        .token
+        .ok_or_else(|| anyhow::anyhow!("missing official token"))?;
+    Ok((address, pin, token))
+}
+
 fn mine(mut args: MineArgs) -> anyhow::Result<()> {
     // The legacy environment address belongs to the default official pool.
     if args.address.is_none()
@@ -738,21 +754,15 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
             } else {
                 account.clone()
             };
-            let fee_lane = if is_dev && !official {
+            let independent_fee = if is_dev && !official {
                 match tokio::task::spawn_blocking(|| {
                     super::endpoint::fetch_lane("https://pool.z0.network", "qpow")
+                        .and_then(fee_credentials)
                 })
                 .await?
                 {
-                    Ok(lane)
-                        if lane.network == "z0-main"
-                            && lane.address() == "mine.z0.network:7777"
-                            && lane.cert_sha256.is_some()
-                            && lane.token.is_some() =>
-                    {
-                        Some(lane)
-                    }
-                    _ => {
+                    Ok(credentials) => Some(credentials),
+                    Err(_) => {
                         workers.fee.failed();
                         log::warn!("Official fee endpoint unavailable; resuming user");
                         continue;
@@ -761,16 +771,10 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
             } else {
                 None
             };
-            let fee_address = fee_lane.as_ref().map(|l| l.address());
-            let session_pool = fee_address.as_ref().unwrap_or(&pool);
-            let session_pin = fee_lane
-                .as_ref()
-                .and_then(|l| l.cert_sha256.as_ref())
-                .unwrap_or(&fingerprint);
-            let session_token = fee_lane
-                .as_ref()
-                .and_then(|l| l.token.as_ref())
-                .unwrap_or(&token);
+            let (session_pool, session_pin, session_token) = match &independent_fee {
+                Some((address, pin, token)) => (address, pin, token),
+                None => (&pool, &fingerprint, &token),
+            };
             log::info!(
                 "{} session connecting {session_pool} as {current}",
                 if is_dev { "DEVELOPER 2%" } else { "USER 98%" }
@@ -978,6 +982,45 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cli.mine.electricity_cost, Some(0.08));
+    }
+
+    #[test]
+    fn external_fee_never_uses_partial_or_foreign_credentials() {
+        let lane = super::super::endpoint::Lane {
+            host: "mine.z0.network".into(),
+            port: 7777,
+            cert_sha256: Some("fee-pin".into()),
+            token: Some("fee-token".into()),
+            network: "z0-main".into(),
+        };
+        assert_eq!(
+            fee_credentials(lane.clone()).unwrap(),
+            (
+                "mine.z0.network:7777".into(),
+                "fee-pin".into(),
+                "fee-token".into()
+            )
+        );
+        for invalid in [
+            super::super::endpoint::Lane {
+                token: None,
+                ..lane.clone()
+            },
+            super::super::endpoint::Lane {
+                cert_sha256: None,
+                ..lane.clone()
+            },
+            super::super::endpoint::Lane {
+                host: "user-pool.invalid".into(),
+                ..lane.clone()
+            },
+            super::super::endpoint::Lane {
+                network: "z0-test".into(),
+                ..lane
+            },
+        ] {
+            assert!(fee_credentials(invalid).is_err());
+        }
     }
 
     #[test]
