@@ -1,4 +1,11 @@
-# Changes in 4.0.0
+# Changelog
+
+## 4.0.1 (in development)
+
+- Select independent pool endpoints before official registration. Preserve path-prefixed QUIC discovery and scope monitoring to the selected pool.
+- Add Windows, Linux, HiveOS and source archive verification for the release pilot.
+
+## 4.0.0
 
 - Workers continue an existing search when the pool repeats the same active job. Replacement jobs still trigger a switch.
 - Run the new `selftest` command to compare every visible CUDA GPU with CPU reference results before mining.

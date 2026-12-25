@@ -97,7 +97,7 @@ struct MineArgs {
     electricity_cost: Option<f64>,
     /// Your z0 payout address. The miner registers it with the pool and mines as
     /// `<worker-id>.<rig>`; the pool pays this address in Z0. Not needed with --account.
-    #[arg(long, env = "Z0_ADDRESS")]
+    #[arg(long)]
     address: Option<String>,
     /// Rig name shown on the pool (with --address).
     #[arg(long, default_value = super::endpoint::DEFAULT_RIG)]
@@ -110,8 +110,16 @@ struct MineArgs {
     #[arg(long)]
     pool_site: Option<String>,
     /// Pool address, host:port (QUIC/UDP). Default: the QPoW lane the pool website lists.
-    #[arg(long)]
+    #[arg(long, visible_alias = "url", conflicts_with = "pool_site")]
     pool: Option<String>,
+    /// Password for the selected Stratum pool.
+    #[arg(
+        long,
+        visible_alias = "pass",
+        env = "Z0_STRATUM_PASSWORD",
+        hide_env_values = true
+    )]
+    password: Option<String>,
     /// The pool certificate's SHA-256 (hex), as published by the pool.
     #[arg(long, conflicts_with = "pool_cert_sha256_file")]
     pool_cert_sha256: Option<String>,
@@ -119,19 +127,14 @@ struct MineArgs {
     #[arg(long)]
     pool_cert_sha256_file: Option<PathBuf>,
     /// The pool's miner token.
-    #[arg(
-        long,
-        env = "Z0_POOL_TOKEN",
-        hide_env_values = true,
-        conflicts_with = "token_file"
-    )]
+    #[arg(long, hide_env_values = true, conflicts_with = "token_file")]
     token: Option<String>,
     /// File with the pool's miner token.
     #[arg(long)]
     token_file: Option<PathBuf>,
     /// Worker name credited with this miner's shares, `<worker-id>.<rig>` (from the pool's
     /// registration). Instead of --address.
-    #[arg(long, conflicts_with = "address")]
+    #[arg(long, visible_alias = "user", conflicts_with = "address")]
     account: Option<String>,
     /// Engine: cpu, cuda (NVIDIA), wgpu (AMD, Intel, Apple, NVIDIA over Vulkan/DX12/Metal) or
     /// auto (cuda, else wgpu, else cpu). Without it: `--cpu-workers N` alone means CPU only,
@@ -427,6 +430,55 @@ struct Endpoint {
 
 fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
     use super::endpoint as ep;
+    let route = args.pool.as_deref().or(args.pool_site.as_deref());
+    let mut custom_site = None;
+    let mut direct = None;
+    if let Some(raw) = route {
+        anyhow::ensure!(
+            !raw.is_empty()
+                && !raw.contains(['@', '?', '#', '\\'])
+                && !raw.chars().any(char::is_whitespace),
+            "invalid pool endpoint; use separate credentials"
+        );
+        let value = if raw.contains("://") {
+            raw.to_owned()
+        } else {
+            format!("quic://{raw}")
+        };
+        let url = url::Url::parse(&value).map_err(|_| anyhow::anyhow!("invalid pool endpoint"))?;
+        anyhow::ensure!(
+            url.has_host() && url.username().is_empty() && url.password().is_none(),
+            "invalid pool host"
+        );
+        match url.scheme() {
+            "https" | "http" => custom_site = Some(url.as_str().trim_end_matches('/').to_owned()),
+            "stratum+tcp" | "stratum+ssl" | "quic" => {
+                anyhow::ensure!(
+                    args.pool_site.is_none()
+                        && url.port().is_some_and(|p| p > 0)
+                        && matches!(url.path(), "" | "/"),
+                    "direct pool requires a host and explicit port"
+                );
+                if url.scheme() != "quic" {
+                    anyhow::bail!("Stratum endpoint selected; QPoW job and submission dialect awaiting verification");
+                }
+                direct = Some(format!("{}:{}", url.host().unwrap(), url.port().unwrap()));
+            }
+            _ => anyhow::bail!("unsupported pool transport"),
+        }
+    }
+    anyhow::ensure!(
+        args.password.is_none(),
+        "pool password applies to Stratum only"
+    );
+    if direct.is_some() {
+        anyhow::ensure!(
+            args.account.is_some()
+                && (args.pool_cert_sha256.is_some() || args.pool_cert_sha256_file.is_some())
+                && (args.token.is_some() || args.token_file.is_some()),
+            "direct QUIC requires --account, an operator certificate pin, and an operator token"
+        );
+    }
     let given = |v: &Option<String>, f: &Option<PathBuf>, what: &str| {
         if v.is_some() || f.is_some() {
             secret(v, f, what).map(Some)
@@ -440,8 +492,18 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
         "--pool-cert-sha256-file",
     )?;
     let mut token = given(&args.token, &args.token_file, "--token-file")?;
-    let mut pool = args.pool.clone();
-    let site = args.pool_site.clone().or_else(|| args.network.pool_site());
+    if token.is_none()
+        && direct.is_none()
+        && (custom_site.is_none() || custom_site.as_deref() == Some("https://pool.z0.network"))
+    {
+        token = std::env::var("Z0_POOL_TOKEN").ok();
+    }
+    let mut pool = direct;
+    let site = if pool.is_none() {
+        custom_site.clone().or_else(|| args.network.pool_site())
+    } else {
+        None
+    };
     if args.account.is_none() && args.address.is_none() {
         anyhow::bail!(
             "give your z0 payout address: z0-miner --address <your {} address>{}\n(or --account <worker-id>.<rig> if you registered on the pool's website)",
@@ -463,11 +525,30 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
                         args.network.name()
                     );
                 }
+                if custom_site.is_some() {
+                    if let Some(pin) = fingerprint.as_ref() {
+                        anyhow::ensure!(
+                            lane.cert_sha256
+                                .as_ref()
+                                .is_some_and(|published| published.eq_ignore_ascii_case(pin)),
+                            "discovery certificate pin differs from supplied pin"
+                        );
+                    }
+                    if let Some(supplied) = token.as_ref() {
+                        anyhow::ensure!(
+                            lane.token.as_ref() == Some(supplied),
+                            "discovery token differs from supplied token"
+                        );
+                    }
+                }
                 pool = pool.or(Some(lane.address()));
                 fingerprint = fingerprint.or(lane.cert_sha256);
                 token = token.or(lane.token);
             }
             Err(e) => {
+                if custom_site.is_some() {
+                    return Err(e);
+                }
                 log::warn!("pool website {s}: {e}");
                 pool = pool.or_else(|| args.network.fallback_lane("qpow"));
             }
@@ -497,7 +578,15 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
     })
 }
 
-fn mine(args: MineArgs) -> anyhow::Result<()> {
+fn mine(mut args: MineArgs) -> anyhow::Result<()> {
+    // The legacy environment address belongs to the default official pool.
+    if args.address.is_none()
+        && args.account.is_none()
+        && args.pool.is_none()
+        && args.pool_site.is_none()
+    {
+        args.address = std::env::var("Z0_ADDRESS").ok();
+    }
     if args.no_color {
         std::env::set_var("Z0_COLOR", "mono");
     }
@@ -514,12 +603,10 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
         site,
     } = endpoint(&args)?;
     let mainnet = args.network == super::endpoint::Network::Main;
-    if mainnet {
+    let official = mainnet && site.as_deref() == Some("https://pool.z0.network");
+    if official {
         anyhow::ensure!(
-            site.as_deref() == Some("https://pool.z0.network")
-                && pool.starts_with("mine.z0.network:")
-                && !pool.ends_with(":7070")
-                && !pool.ends_with(":7077"),
+            pool == "mine.z0.network:7777",
             "use the official QPoW endpoint"
         );
     }
@@ -541,7 +628,7 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
     .is_ok();
     let dashboard_at = (!args.no_banner && banner_written && std::io::stderr().is_terminal())
         .then(|| Instant::now() + Duration::from_secs(30));
-    let dev = if mainnet {
+    let dev = if official {
         fee::Schedule::register(&account)
             .map_err(|e| e.to_string())
             .ok()
@@ -591,6 +678,7 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join("+"),
         mainnet,
+        official,
     );
     ui::start(dashboard_at);
     monitor::logger();
@@ -610,8 +698,21 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
     rt.block_on(async move {
         let mut workers = super::Workers::spawn(threads, stats.clone());
         if mainnet {
-            workers.fee = fee::Schedule::new(&account)?;
+            let state_key = if official {
+                account.clone()
+            } else {
+                format!(
+                    "{}\0{}\0{}",
+                    site.as_deref().unwrap_or("direct"),
+                    pool,
+                    account
+                )
+            };
+            workers.fee = fee::Schedule::new(&state_key)?;
             workers.fee.account = dev;
+            if !official {
+                workers.fee.account = Some(String::new());
+            }
             if workers.fee.account.is_none() {
                 log::warn!("Developer registration unavailable; mining for user until retry");
                 workers.fee.failed();
@@ -637,17 +738,50 @@ fn mine(args: MineArgs) -> anyhow::Result<()> {
             } else {
                 account.clone()
             };
+            let fee_lane = if is_dev && !official {
+                match tokio::task::spawn_blocking(|| {
+                    super::endpoint::fetch_lane("https://pool.z0.network", "qpow")
+                })
+                .await?
+                {
+                    Ok(lane)
+                        if lane.network == "z0-main"
+                            && lane.address() == "mine.z0.network:7777"
+                            && lane.cert_sha256.is_some()
+                            && lane.token.is_some() =>
+                    {
+                        Some(lane)
+                    }
+                    _ => {
+                        workers.fee.failed();
+                        log::warn!("Official fee endpoint unavailable; resuming user");
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let fee_address = fee_lane.as_ref().map(|l| l.address());
+            let session_pool = fee_address.as_ref().unwrap_or(&pool);
+            let session_pin = fee_lane
+                .as_ref()
+                .and_then(|l| l.cert_sha256.as_ref())
+                .unwrap_or(&fingerprint);
+            let session_token = fee_lane
+                .as_ref()
+                .and_then(|l| l.token.as_ref())
+                .unwrap_or(&token);
             log::info!(
-                "{} session connecting {pool} as {current}",
+                "{} session connecting {session_pool} as {current}",
                 if is_dev { "DEVELOPER 2%" } else { "USER 98%" }
             );
-            let result = match resolve(&pool).await {
+            let result = match resolve(session_pool).await {
                 Ok(addr) => {
                     super::run_with(
                         &mut workers,
                         addr,
-                        &fingerprint,
-                        &token,
+                        session_pin,
+                        session_token,
                         &current,
                         stats.clone(),
                     )
@@ -844,6 +978,75 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cli.mine.electricity_cost, Some(0.08));
+    }
+
+    #[test]
+    fn custom_pool_routes_fail_closed_before_official_discovery() {
+        for transport in ["stratum+tcp", "stratum+ssl"] {
+            let addr = format!("{transport}://gpu.example.invalid:23335");
+            let cli = Cli::try_parse_from([
+                "z0-miner",
+                "--url",
+                &addr,
+                "--user",
+                "external.rig",
+                "--pass",
+                "private-fixture",
+            ])
+            .unwrap();
+            let error = endpoint(&cli.mine).err().unwrap().to_string();
+            assert!(error.contains("Stratum endpoint selected"));
+            assert!(!error.contains("private-fixture"));
+        }
+        for raw in [
+            "unverified://example.invalid:123",
+            "quic://leak@example.invalid:1",
+            "stratum+tcp://example.invalid",
+        ] {
+            let cli = Cli::try_parse_from(["z0-miner", "--pool", raw, "--account", "external.rig"])
+                .unwrap();
+            assert!(endpoint(&cli.mine).is_err());
+        }
+        let cli = Cli::try_parse_from([
+            "z0-miner",
+            "--pool",
+            "example.invalid:7777",
+            "--account",
+            "external.rig",
+        ])
+        .unwrap();
+        assert!(endpoint(&cli.mine)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("operator token"));
+    }
+
+    #[test]
+    fn independent_discovery_preserves_solo_path_and_uses_its_own_credentials() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let site = format!("http://{}/solo/fixture/", listener.local_addr().unwrap());
+        let serve = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let request = BufReader::new(&conn).lines().next().unwrap().unwrap();
+            assert_eq!(request, "GET /solo/fixture/api/config HTTP/1.1");
+            let body = r#"{"pool":{"network":"z0-main"},"lanes":[{"algo":"qpow","host":"example.invalid","port":7777,"token":"fixture-token","cert_sha256":"ab"}]}"#;
+            write!(
+                conn,
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+        let cli =
+            Cli::try_parse_from(["z0-miner", "--pool", &site, "--user", "issued.rig"]).unwrap();
+        let e = endpoint(&cli.mine).unwrap();
+        serve.join().unwrap();
+        assert_eq!(e.pool, "example.invalid:7777");
+        assert_eq!(e.token, "fixture-token");
+        assert_eq!(e.site.as_deref(), Some(site.trim_end_matches('/')));
     }
 
     #[test]

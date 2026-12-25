@@ -1,6 +1,6 @@
 # Configure Your Electricity Cost
 
-This guide applies to MeGaMiNeR V4.0.0. For supported NVIDIA drivers, see
+This guide applies to MeGaMiNeR V4.0.1. For supported NVIDIA drivers, see
 [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
 
 The miner uses your electricity rate to estimate GPU electricity cost. Enter the price in dollars per kilowatt-hour (USD/kWh). If your
@@ -117,7 +117,7 @@ The wallet template remains `%WAL%.%WORKER_NAME%`. Save and apply the flight
 sheet, then restart the miner if needed. Press `I` and check for `rate
 $0.08/kWh`. These flight-sheet arguments persist when the sheet is reapplied.
 See the [step-by-step HiveOS guide](HIVEOS_CONFIGURATION.md) and example
-[`hive/megaminer-z0-flight-sheet.json`](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.0/hive/megaminer-z0-flight-sheet.json).
+[`hive/megaminer-z0-flight-sheet.json`](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/hive/megaminer-z0-flight-sheet.json).
 
 ## Example estimate
 

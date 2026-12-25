@@ -75,7 +75,7 @@ pub fn clock(t: [u64; 2], pos: u64, session: [u64; 2], legacy: bool) {
     s.session_totals = session;
     s.legacy_history = legacy;
 }
-pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool) {
+pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool, official: bool) {
     let (worker, rig) = account.split_once('.').unwrap_or((account, ""));
     *STATE.lock().unwrap() = State {
         worker: worker.into(),
@@ -87,7 +87,7 @@ pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool) 
         enabled,
         ..Default::default()
     };
-    if enabled {
+    if official {
         std::thread::spawn(|| loop {
             let height = ureq::get("https://pool.z0.network/api/stats")
                 .timeout(Duration::from_secs(5))
@@ -100,7 +100,7 @@ pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool) 
             std::thread::sleep(Duration::from_secs(30));
         });
     }
-    if !enabled || !worker.chars().all(|c| c.is_ascii_alphanumeric()) {
+    if !official || !worker.chars().all(|c| c.is_ascii_alphanumeric()) {
         return;
     }
     let url = format!("https://pool.z0.network/api/miner/{worker}");

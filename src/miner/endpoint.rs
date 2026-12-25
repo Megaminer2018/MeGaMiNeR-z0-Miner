@@ -7,6 +7,7 @@
 //!
 //! The pool server builds the same sources: keep it free of pool-only dependencies.
 
+use std::io::Read;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -120,28 +121,21 @@ impl Lane {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("z0-miner/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 
-fn body(r: Result<ureq::Response, ureq::Error>, url: &str) -> anyhow::Result<Value> {
-    let (ok, text) = match r {
-        Ok(r) => (true, r.into_string()?),
-        Err(ureq::Error::Status(code, r)) => (
-            false,
-            format!("HTTP {code}: {}", r.into_string().unwrap_or_default()),
-        ),
-        Err(e) => anyhow::bail!("{url}: {e}"),
-    };
-    let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"error": text}));
-    if !ok {
-        anyhow::bail!(
-            "{url}: {}",
-            v["error"].as_str().map(str::to_string).unwrap_or(text)
-        );
+fn body(r: Result<ureq::Response, ureq::Error>) -> anyhow::Result<Value> {
+    match r {
+        Ok(response) if response.status() == 200 => Ok(serde_json::from_reader(
+            response.into_reader().take(1_048_576),
+        )?),
+        Ok(response) => anyhow::bail!("unexpected pool HTTP status {}", response.status()),
+        Err(ureq::Error::Status(code, _)) => anyhow::bail!("pool returned HTTP {code}"),
+        Err(_) => anyhow::bail!("pool HTTP connection failed"),
     }
-    Ok(v)
 }
 
 /// Pick `algo`'s lane out of a `/api/config` document.
@@ -178,7 +172,7 @@ pub fn lane_from_config(cfg: &Value, algo: &str) -> anyhow::Result<Lane> {
 /// Ask the pool's website for `algo`'s lane.
 pub fn fetch_lane(site: &str, algo: &str) -> anyhow::Result<Lane> {
     let url = format!("{}/api/config", site.trim_end_matches('/'));
-    let cfg = body(agent().get(&url).call(), &url)?;
+    let cfg = body(agent().get(&url).call())?;
     lane_from_config(&cfg, algo)
 }
 
@@ -190,7 +184,6 @@ pub fn register(site: &str, address: &str) -> anyhow::Result<String> {
             .post(&url)
             .set("Content-Type", "application/json")
             .send_string(&json!({"address": address}).to_string()),
-        &url,
     )?;
     v["worker_id"]
         .as_str()

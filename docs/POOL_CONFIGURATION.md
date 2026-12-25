@@ -1,0 +1,36 @@
+# Pool configuration
+
+The default Z0 route uses the official pool website to discover its QPoW lane. Use a registered official account for that route.
+
+For an independent operator offering the Z0 QUIC protocol, enter the operator's discovery URL and its issued account. A solo URL can include a path. The miner requests `/api/config` under that path. An explicit QUIC address requires the operator's own certificate pin, token and account.
+
+```sh
+./z0-miner --pool-site https://POOL_SITE/solo/WORKER_ID --account WORKER_ID.rig1
+./z0-miner --pool HOST:PORT --pool-cert-sha256 OPERATOR_PIN --token-file /path/to/operator-token --account WORKER_ID.rig1
+```
+
+On Windows, run `.\z0-miner.exe` with the same arguments. In HiveOS, put the discovery URL in **Pool URL**, the operator-issued account in **Wallet and worker template**, and leave **Pass** empty for QUIC discovery.
+
+For a Stratum operator, the scheme identifies plaintext TCP (`stratum+tcp`) or TLS (`stratum+ssl`). The development build recognizes these routes and stops before login while the QPoW job and submission formats are being verified. The example below documents the proposed Rabid GPU fields. Live mining and pool credit are pending.
+
+| HiveOS field | Proposed Rabid GPU value |
+| --- | --- |
+| Miner name | `megaminer-z0` |
+| Pool URL | `stratum+tcp://z0.rabidmining.com:23335` |
+| Wallet and worker template | `YOUR_RABID_WORKER_ID.rig1` |
+| Pass | `x` |
+| Extra config arguments | `--algorithm Z0` |
+
+Linux example for the planned connection:
+
+```sh
+./z0-miner --pool stratum+tcp://z0.rabidmining.com:23335 --account YOUR_RABID_WORKER_ID.rig1 --password x
+```
+
+Windows example:
+
+```powershell
+.\z0-miner.exe --pool stratum+tcp://z0.rabidmining.com:23335 --account YOUR_RABID_WORKER_ID.rig1 --password x
+```
+
+Use the worker ID issued by the selected pool. A share acknowledgment confirms a submission. Check the pool's worker dashboard for credited work. The official pool's developer account uses a separate official QUIC connection during fee periods on mainnet.
