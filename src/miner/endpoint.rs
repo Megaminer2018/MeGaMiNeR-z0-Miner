@@ -191,6 +191,60 @@ pub fn register(site: &str, address: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("{url}: no worker_id in the answer"))
 }
 
+/// Obtain the developer identity from the selected operator and read it back
+/// independently. Only the configured developer payout is sent to registration.
+pub fn registered_payout(api: &str, payout: &str) -> anyhow::Result<String> {
+    let client = agent();
+    let registration = body(
+        client
+            .post(&format!("{api}/register"))
+            .set("Content-Type", "application/json")
+            .send_string(&json!({"address": payout}).to_string()),
+    )?;
+    let id = registration["worker_id"]
+        .as_str()
+        .filter(|id| {
+            !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric())
+        })
+        .ok_or_else(|| anyhow::anyhow!("operator did not issue a usable payout worker"))?;
+    let record = if matches!(
+        api,
+        "https://z0.innovpool.com/api" | "https://z0.innovpool.com/solo/api"
+    ) {
+        // The operator's separate lookup accepts the payout itself. This checks the
+        // long-address mapping, including after a fresh install with no local cache.
+        body(
+            client
+                .post("https://z0.innovpool.com/api/v1/miner")
+                .set("Content-Type", "application/json")
+                .send_string(&json!({"address": payout}).to_string()),
+        )?
+    } else {
+        body(client.get(&format!("{api}/miner/{id}")).call())?
+    };
+    verify_payout_record(id, &registration, &record)?;
+    Ok(id.to_owned())
+}
+
+fn verify_payout_record(id: &str, registration: &Value, record: &Value) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        record["worker_id"].as_str() == Some(id),
+        "operator lookup returned a different worker"
+    );
+    anyhow::ensure!(
+        record["address_refused"].is_null() || record["address_refused"] == false,
+        "operator refused payout registration"
+    );
+    if let Some(address) = registration.get("address") {
+        anyhow::ensure!(
+            address.as_str().is_some_and(|s| !s.is_empty())
+                && record.get("address") == Some(address),
+            "registered payout and worker lookup disagree"
+        );
+    }
+    Ok(())
+}
+
 /// A worker name is `<worker-id>.<rig>`: the rig part keeps to what Stratum usernames allow.
 pub fn username(worker_id: &str, rig: &str) -> String {
     let rig: String = rig
@@ -238,6 +292,19 @@ pub fn first_run_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn developer_registration_rejects_identity_disagreement() {
+        let registration = json!({"worker_id":"dev","address":"address preview"});
+        for record in [
+            json!({"worker_id":"user","address":"address preview"}),
+            json!({"worker_id":"dev","address":"another address"}),
+            json!({"worker_id":"dev","address":"address preview","address_refused":true}),
+        ] {
+            assert!(verify_payout_record("dev", &registration, &record).is_err());
+        }
+        assert!(verify_payout_record("dev", &registration, &registration).is_ok());
+    }
 
     #[test]
     fn defaults() {

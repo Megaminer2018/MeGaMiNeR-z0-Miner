@@ -33,4 +33,4 @@ Windows example:
 .\z0-miner.exe --pool stratum+tcp://z0.rabidmining.com:23335 --account YOUR_RABID_WORKER_ID.rig1 --password x
 ```
 
-Use the worker ID issued by the selected pool. A share acknowledgment confirms a submission. Check the pool's worker dashboard for credited work. The official pool's developer account uses a separate official QUIC connection during fee periods on mainnet.
+Use the worker ID issued by the selected pool. A share acknowledgment confirms a submission. Check the pool's worker dashboard for credited work. The 2% mainnet fee uses a separate developer login on the selected pool, transport and port. For supported routes, the miner registers the developer payout with that operator and checks the worker ID through its lookup API. The miner resumes your account if it cannot verify the mapping or connect the developer session. Failed connection time earns no developer time. Your pool password stays on your user session. Aria solo discovers the developer’s lane through a separate worker-specific URL. Direct connections without a verified registration service continue mining for your account.

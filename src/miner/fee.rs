@@ -7,11 +7,10 @@ use std::{
 const START: u64 = 882_000;
 const END: u64 = 918_000;
 const PERIOD: u64 = 1_800_000;
-const ADDRESS: &str = include_str!("developer.txt");
+pub(super) const ADDRESS: &str = include_str!("developer.txt");
 
 #[derive(Default)]
 pub struct Schedule {
-    pub account: Option<String>,
     position: u64,
     file: Option<PathBuf>,
     received_job: bool,
@@ -85,17 +84,6 @@ impl Schedule {
         } else {
             PERIOD - position + START
         }
-    }
-    pub fn register(user: &str) -> anyhow::Result<String> {
-        let id = super::endpoint::register("https://pool.z0.network", ADDRESS.trim())?;
-        anyhow::ensure!(
-            id.starts_with("z0w") && id.chars().all(|c| c.is_ascii_alphanumeric()),
-            "invalid fee worker"
-        );
-        let hash = hex::encode(Sha256::digest(user.as_bytes()));
-        let account = format!("{id}.mmfee-{}", &hash[..12]);
-        anyhow::ensure!(account != user, "fee and user names collide");
-        Ok(account)
     }
     pub fn begin(&mut self) {
         self.changed = false;

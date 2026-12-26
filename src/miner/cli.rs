@@ -613,20 +613,93 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
     })
 }
 
-// Build all fee credentials from a single independently discovered official lane.
-fn fee_credentials(lane: super::endpoint::Lane) -> anyhow::Result<(String, String, String)> {
-    let address = lane.address();
+struct FeeLogin {
+    account: String,
+    quic: Option<(String, String)>,
+}
+
+fn fee_credentials(
+    lane: super::endpoint::Lane,
+    pool: &str,
+    expected_pin: &str,
+) -> anyhow::Result<(String, String)> {
     anyhow::ensure!(
-        lane.network == "z0-main" && address == "mine.z0.network:7777",
-        "invalid official fee endpoint"
+        lane.network == "z0-main" && lane.address().eq_ignore_ascii_case(pool),
+        "developer discovery points to a different network or pool endpoint"
     );
     let pin = lane
         .cert_sha256
-        .ok_or_else(|| anyhow::anyhow!("missing official certificate pin"))?;
+        .filter(|s| !s.is_empty() && s.eq_ignore_ascii_case(expected_pin))
+        .ok_or_else(|| {
+            anyhow::anyhow!("developer discovery certificate differs from the selected pool")
+        })?;
     let token = lane
         .token
-        .ok_or_else(|| anyhow::anyhow!("missing official token"))?;
-    Ok((address, pin, token))
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("missing pool lane token"))?;
+    Ok((pin, token))
+}
+
+fn rabid_registration(url: &url::Url) -> anyhow::Result<&'static str> {
+    anyhow::ensure!(
+        url.scheme() == "stratum+tcp"
+            && url.host_str() == Some("z0.rabidmining.com")
+            && url.port() == Some(23335),
+        "no verified developer registration for this Stratum route"
+    );
+    Ok("https://pool.rabidmining.com/api/pool/z0")
+}
+
+fn fee_login(
+    site: Option<&str>,
+    stratum: Option<&url::Url>,
+    pool: &str,
+    pin: &str,
+    user: &str,
+) -> anyhow::Result<FeeLogin> {
+    use super::endpoint as ep;
+    use sha2::{Digest, Sha256};
+    let payout = fee::ADDRESS.trim();
+    let (id, quic) = if let Some(url) = stratum {
+        (
+            ep::registered_payout(rabid_registration(url)?, payout)?,
+            None,
+        )
+    } else {
+        let site = site.ok_or_else(|| {
+            anyhow::anyhow!("direct QUIC endpoint has no verified registration site")
+        })?;
+        let url = url::Url::parse(site)?;
+        anyhow::ensure!(
+            url.scheme() == "https",
+            "developer registration requires HTTPS"
+        );
+        // Aria publishes per-worker solo discovery. Resolve the developer's own
+        // worker at the operator root and construct its solo path independently.
+        let (id, discovery) = if url.origin().ascii_serialization() == "https://z0.ariabrain.com"
+            && url.path().strip_prefix("/solo/").is_some_and(|worker| {
+                !worker.is_empty() && worker.bytes().all(|c| c.is_ascii_alphanumeric())
+            }) {
+            let id = ep::registered_payout("https://z0.ariabrain.com/api", payout)?;
+            let discovery = format!("https://z0.ariabrain.com/solo/{id}");
+            (id, discovery)
+        } else {
+            anyhow::ensure!(
+                matches!(url.path().trim_matches('/'), "" | "z0" | "solo" | "z0/solo"),
+                "no verified developer discovery for this pool path"
+            );
+            (
+                ep::registered_payout(&format!("{site}/api"), payout)?,
+                site.to_owned(),
+            )
+        };
+        let credentials = fee_credentials(ep::fetch_lane(&discovery, "qpow")?, pool, pin)?;
+        (id, Some(credentials))
+    };
+    let hash = hex::encode(Sha256::digest(user.as_bytes()));
+    let account = ep::username(&id, &format!("mmfee-{}", &hash[..12]));
+    anyhow::ensure!(account != user, "user and developer logins collide");
+    Ok(FeeLogin { account, quic })
 }
 
 fn mine(mut args: MineArgs) -> anyhow::Result<()> {
@@ -680,13 +753,6 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
     .is_ok();
     let dashboard_at = (!args.no_banner && banner_written && std::io::stderr().is_terminal())
         .then(|| Instant::now() + Duration::from_secs(30));
-    let dev = if official {
-        fee::Schedule::register(&account)
-            .map_err(|e| e.to_string())
-            .ok()
-    } else {
-        None
-    };
     // Engines start before the async runtime: GPU initialisation blocks.
     let built = mining_engines(&args)?;
     let mut threads: Vec<Arc<dyn MinerEngine>> = Vec::new();
@@ -761,65 +827,63 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
                 )
             };
             workers.fee = fee::Schedule::new(&state_key)?;
-            workers.fee.account = dev;
-            if !official {
-                workers.fee.account = Some(String::new());
-            }
-            if workers.fee.account.is_none() {
-                log::warn!("Developer registration unavailable; mining for user until retry");
-                workers.fee.failed();
-                workers.fee.account = Some(String::new());
-            }
         }
+        let lookup = || {
+            let (site, url, pool, pin, user) = (
+                site.clone(),
+                stratum.clone(),
+                pool.clone(),
+                fingerprint.clone(),
+                account.clone(),
+            );
+            tokio::task::spawn_blocking(move || {
+                fee_login(site.as_deref(), url.as_ref(), &pool, &pin, &user)
+            })
+        };
+        let mut registration = mainnet.then(lookup);
+        let mut login: Option<FeeLogin> = None;
         loop {
             workers.fee.begin();
             let is_dev = workers.fee.dev;
-            if is_dev && workers.fee.account.as_deref() == Some("") {
-                let user = account.clone();
-                match tokio::task::spawn_blocking(move || fee::Schedule::register(&user)).await? {
-                    Ok(name) => workers.fee.account = Some(name),
-                    Err(e) => {
-                        workers.fee.failed();
-                        log::warn!("Developer unavailable: {e}");
-                        continue;
+            if is_dev && login.is_none() {
+                if registration.as_ref().is_some_and(|job| job.is_finished()) {
+                    match registration.take().unwrap().await? {
+                        Ok(registered) => login = Some(registered),
+                        Err(e) => {
+                            log::warn!("Developer payout mapping unavailable on selected pool: {e}")
+                        }
                     }
+                }
+                if login.is_none() {
+                    if registration.is_none() {
+                        registration = Some(lookup());
+                    }
+                    workers.fee.failed();
+                    continue;
                 }
             }
-            let current = if is_dev {
-                workers.fee.account.clone().unwrap()
-            } else {
-                account.clone()
-            };
-            let independent_fee = if is_dev && !official {
-                match tokio::task::spawn_blocking(|| {
-                    super::endpoint::fetch_lane("https://pool.z0.network", "qpow")
-                        .and_then(fee_credentials)
-                })
-                .await?
-                {
-                    Ok(credentials) => Some(credentials),
-                    Err(_) => {
-                        workers.fee.failed();
-                        log::warn!("Official fee endpoint unavailable; resuming user");
-                        continue;
-                    }
-                }
-            } else {
-                None
-            };
-            let (session_pool, session_pin, session_token) = match &independent_fee {
-                Some((address, pin, token)) => (address, pin, token),
-                None => (&pool, &fingerprint, &token),
-            };
+            let developer = login.as_ref().filter(|_| is_dev);
+            let current = developer.map_or(account.as_str(), |d| d.account.as_str());
+            let session_pool = &pool;
+            let (session_pin, session_token) = developer
+                .and_then(|d| d.quic.as_ref())
+                .map_or((&fingerprint, &token), |(p, t)| (p, t));
             log::info!(
-                "{} session connecting {session_pool} as {current}",
+                "{} session connecting {session_pool}",
                 if is_dev { "DEVELOPER 2%" } else { "USER 98%" }
             );
-            let result = if let Some(url) = stratum.as_ref().filter(|_| !is_dev) {
+            let result = if let Some(url) = stratum.as_ref() {
                 super::run_route(
                     &mut workers,
-                    super::Route::Stratum(url, args.password.as_deref().unwrap_or("")),
-                    &current,
+                    super::Route::Stratum(
+                        url,
+                        if is_dev {
+                            "x"
+                        } else {
+                            args.password.as_deref().unwrap_or("")
+                        },
+                    ),
+                    current,
                     stats.clone(),
                 )
                 .await
@@ -831,7 +895,7 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
                             addr,
                             session_pin,
                             session_token,
-                            &current,
+                            current,
                             stats.clone(),
                         )
                         .await
@@ -856,6 +920,8 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
                 log::warn!(
                     "Developer connection interrupted: {result:?}. Restoring user immediately"
                 );
+                login = None;
+                registration = Some(lookup());
                 workers.fee.failed();
                 continue;
             }
@@ -1040,12 +1106,8 @@ mod tests {
             network: "z0-main".into(),
         };
         assert_eq!(
-            fee_credentials(lane.clone()).unwrap(),
-            (
-                "mine.z0.network:7777".into(),
-                "fee-pin".into(),
-                "fee-token".into()
-            )
+            fee_credentials(lane.clone(), "mine.z0.network:7777", "fee-pin").unwrap(),
+            ("fee-pin".into(), "fee-token".into())
         );
         for invalid in [
             super::super::endpoint::Lane {
@@ -1065,8 +1127,32 @@ mod tests {
                 ..lane
             },
         ] {
-            assert!(fee_credentials(invalid).is_err());
+            assert!(fee_credentials(invalid, "mine.z0.network:7777", "fee-pin").is_err());
         }
+    }
+
+    #[test]
+    fn developer_stratum_registration_is_bound_to_transport_host_and_port() {
+        for other in [
+            "stratum+ssl://z0.rabidmining.com:23335",
+            "stratum+tcp://z0.rabidmining.com:23336",
+            "stratum+tcp://another.invalid:23335",
+        ] {
+            assert!(rabid_registration(&url::Url::parse(other).unwrap()).is_err());
+        }
+        assert!(rabid_registration(
+            &url::Url::parse("stratum+tcp://z0.rabidmining.com:23335").unwrap()
+        )
+        .is_ok());
+        assert!(fee_login(None, None, "other.invalid:7777", "pin", "user").is_err());
+        assert!(fee_login(
+            Some("https://other.invalid/solo/user123"),
+            None,
+            "other.invalid:7777",
+            "pin",
+            "user"
+        )
+        .is_err());
     }
 
     #[test]
