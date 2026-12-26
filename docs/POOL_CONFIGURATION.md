@@ -11,9 +11,9 @@ For an independent operator offering the Z0 QUIC protocol, enter the operator's 
 
 On Windows, run `.\z0-miner.exe` with the same arguments. In HiveOS, put the discovery URL in **Pool URL**, the operator-issued account in **Wallet and worker template**, and leave **Pass** empty for QUIC discovery.
 
-For a Stratum operator, the scheme identifies plaintext TCP (`stratum+tcp`) or TLS (`stratum+ssl`). The development build recognizes these routes and stops before login while the QPoW job and submission formats are being verified. The example below documents the proposed Rabid GPU fields. Live mining and pool credit are pending.
+For a Stratum operator, the scheme identifies plaintext TCP (`stratum+tcp`) or TLS (`stratum+ssl`). Use these schemes for operators offering the QPoW JSON-line login, job and submit protocol. Bare host:port selects QUIC. The miner uses the selected endpoint for the entire user session and checks the server certificate on TLS connections. Only enter a pool-issued worker ID and that pool’s mining password. TCP sends both as plaintext.
 
-| HiveOS field | Proposed Rabid GPU value |
+| HiveOS field | Rabid GPU value |
 | --- | --- |
 | Miner name | `megaminer-z0` |
 | Pool URL | `stratum+tcp://z0.rabidmining.com:23335` |
@@ -21,7 +21,7 @@ For a Stratum operator, the scheme identifies plaintext TCP (`stratum+tcp`) or T
 | Pass | `x` |
 | Extra config arguments | `--algorithm Z0` |
 
-Linux example for the planned connection:
+Linux example:
 
 ```sh
 ./z0-miner --pool stratum+tcp://z0.rabidmining.com:23335 --account YOUR_RABID_WORKER_ID.rig1 --password x

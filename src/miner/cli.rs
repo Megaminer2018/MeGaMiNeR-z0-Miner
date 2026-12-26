@@ -109,7 +109,7 @@ struct MineArgs {
     /// Default: the network's pool (mainnet: https://pool.z0.network).
     #[arg(long)]
     pool_site: Option<String>,
-    /// Pool address, host:port (QUIC/UDP). Default: the QPoW lane the pool website lists.
+    /// Pool website, direct QUIC host:port, or explicit stratum+tcp:// or stratum+ssl:// QPoW endpoint.
     #[arg(long, visible_alias = "url", conflicts_with = "pool_site")]
     pool: Option<String>,
     /// Password for the selected Stratum pool.
@@ -426,6 +426,7 @@ struct Endpoint {
     token: String,
     account: String,
     site: Option<String>,
+    stratum: Option<url::Url>,
 }
 
 fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
@@ -451,7 +452,21 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
             "invalid pool host"
         );
         match url.scheme() {
-            "https" | "http" => custom_site = Some(url.as_str().trim_end_matches('/').to_owned()),
+            "https" | "http" => {
+                if url.scheme() == "http" {
+                    let loopback = match url.host() {
+                        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                        Some(url::Host::Domain("localhost")) => true,
+                        _ => false,
+                    };
+                    anyhow::ensure!(
+                        args.network == ep::Network::Dev && loopback,
+                        "pool discovery and wallet registration require HTTPS except on a loopback devnet"
+                    );
+                }
+                custom_site = Some(url.as_str().trim_end_matches('/').to_owned());
+            }
             "stratum+tcp" | "stratum+ssl" | "quic" => {
                 anyhow::ensure!(
                     args.pool_site.is_none()
@@ -460,7 +475,26 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
                     "direct pool requires a host and explicit port"
                 );
                 if url.scheme() != "quic" {
-                    anyhow::bail!("Stratum endpoint selected; QPoW job and submission dialect awaiting verification");
+                    let account = args
+                        .account
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| anyhow::anyhow!("Stratum requires a pool-issued account"))?;
+                    anyhow::ensure!(
+                        args.token.is_none()
+                            && args.token_file.is_none()
+                            && args.pool_cert_sha256.is_none()
+                            && args.pool_cert_sha256_file.is_none(),
+                        "QUIC credentials do not apply to Stratum"
+                    );
+                    return Ok(Endpoint {
+                        pool: format!("{}:{}", url.host().unwrap(), url.port().unwrap()),
+                        account: account.to_string(),
+                        fingerprint: String::new(),
+                        token: String::new(),
+                        site: None,
+                        stratum: Some(url),
+                    });
                 }
                 direct = Some(format!("{}:{}", url.host().unwrap(), url.port().unwrap()));
             }
@@ -575,6 +609,7 @@ fn endpoint(args: &MineArgs) -> anyhow::Result<Endpoint> {
         token,
         account,
         site,
+        stratum: None,
     })
 }
 
@@ -617,6 +652,7 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
         token,
         account,
         site,
+        stratum,
     } = endpoint(&args)?;
     let mainnet = args.network == super::endpoint::Network::Main;
     let official = mainnet && site.as_deref() == Some("https://pool.z0.network");
@@ -779,19 +815,29 @@ fn mine(mut args: MineArgs) -> anyhow::Result<()> {
                 "{} session connecting {session_pool} as {current}",
                 if is_dev { "DEVELOPER 2%" } else { "USER 98%" }
             );
-            let result = match resolve(session_pool).await {
-                Ok(addr) => {
-                    super::run_with(
-                        &mut workers,
-                        addr,
-                        session_pin,
-                        session_token,
-                        &current,
-                        stats.clone(),
-                    )
-                    .await
+            let result = if let Some(url) = stratum.as_ref().filter(|_| !is_dev) {
+                super::run_route(
+                    &mut workers,
+                    super::Route::Stratum(url, args.password.as_deref().unwrap_or("")),
+                    &current,
+                    stats.clone(),
+                )
+                .await
+            } else {
+                match resolve(session_pool).await {
+                    Ok(addr) => {
+                        super::run_with(
+                            &mut workers,
+                            addr,
+                            session_pin,
+                            session_token,
+                            &current,
+                            stats.clone(),
+                        )
+                        .await
+                    }
+                    Err(e) => Err(e),
                 }
-                Err(e) => Err(e),
             };
             if let Err(e) = &result {
                 if e.is::<super::NoWorkers>()
@@ -1037,9 +1083,10 @@ mod tests {
                 "private-fixture",
             ])
             .unwrap();
-            let error = endpoint(&cli.mine).err().unwrap().to_string();
-            assert!(error.contains("Stratum endpoint selected"));
-            assert!(!error.contains("private-fixture"));
+            let ep = endpoint(&cli.mine).unwrap();
+            assert_eq!(ep.stratum.unwrap().scheme(), transport);
+            assert!(ep.site.is_none() && ep.token.is_empty());
+            assert_eq!(ep.account, "external.rig");
         }
         for raw in [
             "unverified://example.invalid:123",
@@ -1066,6 +1113,32 @@ mod tests {
     }
 
     #[test]
+    fn plaintext_pool_sites_are_rejected_before_discovery_or_registration() {
+        for (network, site) in [
+            ("main", "http://127.0.0.1:1"),
+            ("main", "http://example.invalid"),
+            ("test", "http://[::1]:1"),
+            ("dev", "http://localhost.example.invalid"),
+        ] {
+            let cli = Cli::try_parse_from([
+                "z0-miner",
+                "--network",
+                network,
+                "--pool-site",
+                site,
+                "--address",
+                "fixture",
+            ])
+            .unwrap();
+            assert!(endpoint(&cli.mine)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("require HTTPS"));
+        }
+    }
+
+    #[test]
     fn independent_discovery_preserves_solo_path_and_uses_its_own_credentials() {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1074,7 +1147,7 @@ mod tests {
             let (mut conn, _) = listener.accept().unwrap();
             let request = BufReader::new(&conn).lines().next().unwrap().unwrap();
             assert_eq!(request, "GET /solo/fixture/api/config HTTP/1.1");
-            let body = r#"{"pool":{"network":"z0-main"},"lanes":[{"algo":"qpow","host":"example.invalid","port":7777,"token":"fixture-token","cert_sha256":"ab"}]}"#;
+            let body = r#"{"pool":{"network":"z0-dev"},"lanes":[{"algo":"qpow","host":"example.invalid","port":7777,"token":"fixture-token","cert_sha256":"ab"}]}"#;
             write!(
                 conn,
                 "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
@@ -1083,10 +1156,19 @@ mod tests {
             )
             .unwrap();
         });
-        let cli =
-            Cli::try_parse_from(["z0-miner", "--pool", &site, "--user", "issued.rig"]).unwrap();
+        let cli = Cli::try_parse_from([
+            "z0-miner",
+            "--network",
+            "dev",
+            "--pool",
+            &site,
+            "--user",
+            "issued.Z0V4",
+        ])
+        .unwrap();
         let e = endpoint(&cli.mine).unwrap();
         serve.join().unwrap();
+        assert_eq!(e.account, "issued.Z0V4");
         assert_eq!(e.pool, "example.invalid:7777");
         assert_eq!(e.token, "fixture-token");
         assert_eq!(e.site.as_deref(), Some(site.trim_end_matches('/')));

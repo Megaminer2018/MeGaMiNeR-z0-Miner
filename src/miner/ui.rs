@@ -529,8 +529,9 @@ impl Ui {
             s(
                 POOL,
                 format!(
-                    "{} QUIC/UDP  {}  {} ms",
+                    "{} {}  {}  {} ms",
                     show(&v["pool"]),
+                    v["transport"].as_str().unwrap_or(""),
                     age(&v["connection_secs"]),
                     number(v["latency_ms"].as_f64())
                 ),
