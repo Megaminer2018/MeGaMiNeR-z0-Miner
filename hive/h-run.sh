@@ -46,7 +46,20 @@ if [[ $identity == @pool-v1 ]]; then
     unset Z0_ADDRESS Z0_POOL_TOKEN Z0_STRATUM_PASSWORD
     case "${fields[1]}" in
         stratum+tcp://*|stratum+ssl://*) export Z0_STRATUM_PASSWORD=${fields[3]} ;;
-        http://*|https://*) [[ -z ${fields[3]} ]] || fail 'Unexpected discovery password' ;;
+        http://*|https://*)
+            [[ -z ${fields[3]} ]] || fail 'Unexpected discovery password'
+            # A payout address must be registered by the selected site. Pool-issued
+            # accounts stay opaque and must never be registered a second time.
+            if [[ ${fields[2]} == z01* ]]; then
+                [[ ${fields[1]} == https://* ]] || fail 'Use HTTPS for payout registration'
+                [[ ${fields[2]} =~ ^(z01[a-z0-9]+)(\.([A-Za-z0-9_-]{1,32}))?$ ]] ||
+                    fail 'Invalid payout address or worker name'
+                pool_args=(--pool-site "${fields[1]}" --address "${BASH_REMATCH[1]}")
+                if [[ -n ${BASH_REMATCH[3]:-} ]]; then
+                    pool_args+=(--rig "${BASH_REMATCH[3]}")
+                fi
+            fi
+            ;;
         *) fail 'Unsupported independent pool protocol' ;;
     esac
 else

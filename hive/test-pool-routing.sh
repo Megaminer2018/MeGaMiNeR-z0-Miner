@@ -16,7 +16,11 @@ exit 97
 EOF
 cat > z0-miner <<'EOF'
 #!/usr/bin/env bash
-[[ ${Z0_STRATUM_PASSWORD:-} == 'x $ literal' ]]
+set -eu
+case "$CUSTOM_URL" in
+    stratum+*) [[ ${Z0_STRATUM_PASSWORD:-} == 'x $ literal' ]] ;;
+    *) [[ ! -v Z0_STRATUM_PASSWORD ]] ;;
+esac
 [[ ! -v Z0_POOL_TOKEN && ! -v Z0_ADDRESS ]]
 printf '%s\n' "$@"
 EOF
@@ -32,6 +36,27 @@ for CUSTOM_URL in stratum+tcp://example.invalid:23335 stratum+ssl://second.inval
     diff -u <(printf '%s\n' --engine cuda --pool "$CUSTOM_URL" --account "$CUSTOM_TEMPLATE") "$work/args"
     [[ ! -e "$TRACE" ]]
 done
+CUSTOM_PASS=
+for CUSTOM_URL in https://example.invalid/z0 https://other.invalid/z0/solo/; do
+    for CUSTOM_TEMPLATE in z01fixture.Rig4 z01fixture issued-worker.Rig4; do
+        bash ./h-config.sh
+        Z0_POOL_TOKEN=old Z0_ADDRESS=z01other Z0_STRATUM_PASSWORD=old bash ./h-run.sh > "$work/args"
+        case "$CUSTOM_TEMPLATE" in
+            z01fixture.Rig4) expected=(--pool-site "$CUSTOM_URL" --address z01fixture --rig Rig4) ;;
+            z01fixture) expected=(--pool-site "$CUSTOM_URL" --address z01fixture) ;;
+            *) expected=(--pool "$CUSTOM_URL" --account "$CUSTOM_TEMPLATE") ;;
+        esac
+        diff -u <(printf '%s\n' --engine cuda "${expected[@]}") "$work/args"
+        [[ ! -e "$TRACE" ]]
+    done
+done
+CUSTOM_TEMPLATE=z01fixture.bad.extra
+bash ./h-config.sh
+if bash ./h-run.sh > "$work/args"; then exit 1; fi
+CUSTOM_URL=http://example.invalid
+CUSTOM_TEMPLATE=z01fixture.Rig4
+bash ./h-config.sh
+if bash ./h-run.sh > "$work/args"; then exit 1; fi
 CUSTOM_URL=stratum+tcp://third.invalid:23335
 if bash ./h-run.sh > "$work/args"; then exit 1; fi
 printf '%s\n' z0wfixture.rig > wallet
@@ -40,4 +65,4 @@ if bash ./h-run.sh > "$work/args"; then exit 1; fi
 CUSTOM_URL='unsupported://example.invalid'
 if bash ./h-config.sh; then exit 1; fi
 [[ ! -s wallet && ! -e "$TRACE" ]]
-echo "Independent HiveOS routes preserved; zero registration requests"
+echo "Independent HiveOS routes preserved; no wrapper-level registration requests"
