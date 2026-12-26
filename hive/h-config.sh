@@ -31,6 +31,23 @@
         esac
         args=("${args[@]:2}")
     done
+    pool=${CUSTOM_URL:-https://pool.z0.network}
+    case "${pool%/}" in
+        https://pool.z0.network) ;;
+        *)
+            [[ $pool != *[[:space:]]* && $pool != *'@'* && $pool != *'?'* && $pool != *'#'* && $pool != *'\'* ]] || exit 1
+            case "$pool" in
+                stratum+tcp://*|stratum+ssl://*) ;;
+                http://*|https://*) [[ -z ${CUSTOM_PASS:-} ]] || exit 1 ;;
+                *) echo 'Unsupported HiveOS pool URL' >&2; exit 1 ;;
+            esac
+            [[ -z $address && -n $identity && $identity != -* && $identity != *[[:space:]]* ]] || exit 1
+            [[ ${CUSTOM_PASS:-} != *$'\n'* && ${CUSTOM_PASS:-} != *$'\r'* ]] || exit 1
+            chmod 600 "$CUSTOM_CONFIG_FILENAME"
+            printf '%s\n' '@pool-v1' "$pool" "$identity" "${CUSTOM_PASS:-}" > "$CUSTOM_CONFIG_FILENAME"
+            exit 0
+            ;;
+    esac
     wallet=${identity%%.*}
     suffix=${identity#"$wallet"}
     [[ -z $suffix || $suffix =~ ^\.[A-Za-z0-9_-]{1,32}$ ]] || {

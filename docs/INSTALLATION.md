@@ -4,31 +4,39 @@
 
 1. Confirm that the computer has a supported NVIDIA GPU and driver. Follow
    [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
-2. Download the package for the correct platform from the V4.0.0 release.
+2. Download the package for the correct platform from the V4.0.1 release.
 3. Verify its SHA-256 checksum before extraction.
+
+Choose the wallet format, pool URL, port and password from the [pool setup table](POOL_CONFIGURATION.md). Each platform package includes the mining program and NVIDIA runtime compiler. The separate source archive is for readers who want to inspect or build the program.
 
 ## Linux x86-64
 
-1. Download `MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64.tar.gz` and its `.sha256`
+1. Download `MeGaMiNeR-Z0-Miner-v4.0.1-linux-x86_64.tar.gz` and its `.sha256`
    file into the same folder.
 2. Verify the archive:
 
    ```bash
-   sha256sum -c MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64.tar.gz.sha256
+   sha256sum -c MeGaMiNeR-Z0-Miner-v4.0.1-linux-x86_64.tar.gz.sha256
    ```
 
 3. Extract it, enter the extracted directory, then set your registered Z0
    Worker ID and optional worker name:
 
    ```bash
-   tar -xzf MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64.tar.gz
-   cd MeGaMiNeR-Z0-Miner-v4.0.0-linux-x86_64
+   tar -xzf MeGaMiNeR-Z0-Miner-v4.0.1-linux-x86_64.tar.gz
+   cd MeGaMiNeR-Z0-Miner-v4.0.1-linux-x86_64
    export Z0_ACCOUNT='z0wYourRegisteredWorkerId.my-rig'
    ./start-miner.sh
    ```
 
 4. Press `I` for System Info and `Esc` to return to the dashboard. Press `C`
    to cycle themes. The selected theme is saved for the next run.
+
+For another pool, use the [standalone connection examples](POOL_CONFIGURATION.md). The official and independent pools may issue different account IDs.
+
+## Windows x64
+
+Open the [Windows setup guide](../packaging/windows/WINDOWS.md) for ZIP verification, driver setup and pool login.
 
 ## HiveOS
 
@@ -42,7 +50,7 @@ The screenshot shows an older, truncated installation URL. Copy **Installation U
 | Field | Enter |
 |---|---|
 | Custom miner name | `megaminer-z0` |
-| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz` |
+| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.1/megaminer-z0-4.0.1.tar.gz` |
 | Hash algorithm | Leave unselected |
 | Wallet and worker template | `%WAL%.%WORKER_NAME%` |
 | Pool URL | `https://pool.z0.network` |
@@ -67,4 +75,4 @@ The Linux x86-64 package targets GLIBC 2.35 and newer. To check your installatio
 
 ## Source and customization
 
-[Linux build](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/scripts/build-linux-release.sh) · [package contents](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/scripts/package-linux-release.sh) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)
+[Linux build](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/scripts/build-linux-release.sh) · [package contents](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/scripts/package-linux-release.sh) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)

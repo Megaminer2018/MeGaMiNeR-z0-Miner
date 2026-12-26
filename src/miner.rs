@@ -12,6 +12,8 @@ pub mod bench;
 pub mod cli;
 #[path = "miner/endpoint.rs"]
 pub mod endpoint;
+mod pool_link;
+use pool_link::{Link, Route};
 #[path = "miner/engines.rs"]
 pub mod engines;
 mod fee;
@@ -398,10 +400,24 @@ pub async fn run_with(
     account: &str,
     stats: Arc<MinerStats>,
 ) -> anyhow::Result<()> {
+    run_route(
+        workers,
+        Route::Quic(pool, fingerprint, token),
+        account,
+        stats,
+    )
+    .await
+}
+async fn run_route(
+    workers: &mut Workers,
+    route: Route<'_>,
+    account: &str,
+    stats: Arc<MinerStats>,
+) -> anyhow::Result<()> {
     workers.idle();
     let shared = workers.shared.clone();
     let result = tokio::select! {
-        result = session(workers, pool, fingerprint, token, account, stats) => result,
+        result = session(workers, route, account, stats) => result,
         () = supervise(&shared) => Err(NoWorkers.into()),
     };
     workers
@@ -438,29 +454,28 @@ async fn supervise(shared: &Shared) {
 
 async fn session(
     workers: &mut Workers,
-    pool: SocketAddr,
-    fingerprint: &str,
-    token: &str,
+    route: Route<'_>,
     account: &str,
     stats: Arc<MinerStats>,
 ) -> anyhow::Result<()> {
-    let conn = crate::tls::connect(pool, fingerprint, proto::ALPN).await?;
-    let (mut send, recv) = conn.open_bi().await?;
-    proto::write_message(
-        &mut send,
-        &PoolMessage::Hello {
-            token: token.into(),
-            account: account.into(),
-        },
-    )
-    .await?;
-    // Read on a task of its own: a read cancelled by an outgoing share would lose bytes.
-    let mut inbox = proto::spawn_reader(recv);
+    let (label, address) = match &route {
+        Route::Quic(addr, _, _) => ("QUIC/UDP", addr.to_string()),
+        Route::Stratum(url, _) => (
+            if url.scheme() == "stratum+tcp" {
+                "Stratum/TCP"
+            } else {
+                "Stratum/TLS"
+            },
+            url.to_string(),
+        ),
+    };
+    let mut link = Link::connect(route, account).await?;
     let dev = workers.fee.dev;
-    monitor::connected(dev);
+    monitor::connected(dev, label, &address);
     log::info!(
-        "CONNECTED {} via QUIC/UDP",
-        if dev { "developer" } else { "user" }
+        "CONNECTED {} via {}",
+        if dev { "developer" } else { "user" },
+        label
     );
     let mut pending = SharePipeline::default();
     let mut deadline = tokio::time::Instant::now();
@@ -479,10 +494,17 @@ async fn session(
                 if workers.fee.changed {return Ok(());}
                 if workers.fee.waiting() && opened.elapsed()>Duration::from_secs(12){anyhow::bail!("no developer job");}
             },
-            msg = proto::next_message(&mut inbox) => match msg? {
+            event = link.receive() => { let (msg,clean)=event?; match msg {
                 PoolMessage::Job(j) => match ActiveJob::parse(&j, connection_epoch) {
                     Some(job) => {
                         log::debug!("job {} prefix {}", job.job_id, &j.nonce_prefix[..16]);
+                        if clean {
+                            for (id,previous) in &jobs {
+                                if *id!=job.job_id {
+                                    if let Some(old)=previous.upgrade(){old.valid.store(false,Ordering::SeqCst);}
+                                }
+                            }
+                        }
                         let previous = jobs.get(&job.job_id).and_then(Weak::upgrade);
                         let job = match previous {
                             Some(previous) if previous.same_work(&job) => previous,
@@ -495,6 +517,7 @@ async fn session(
                         };
                         jobs.retain(|_, job| job.strong_count() != 0);
                         jobs.insert(job.job_id, Arc::downgrade(&job));
+                        link.retain_jobs(|id|jobs.contains_key(id));
                         monitor::job(job.job_id,job.share_target);
                         workers.fee.job();
                         deadline=deadline.min(tokio::time::Instant::now()+workers.fee.remaining());
@@ -528,11 +551,11 @@ async fn session(
                     }
                     if let Some(share)=next {
                         stats.shares_sent.fetch_add(1, Ordering::Relaxed);
-                        proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                        link.submit(share.job.job_id, hex::encode(share.nonce)).await?;
                     }
                 }
-                other => anyhow::bail!("unexpected message from pool: {other:?}"),
-            },
+                _ => anyhow::bail!("unexpected message from pool"),
+            }},
             Some(share) = share_rx.recv() => {
                 // Older jobs on this connection can still earn credit. Discard
                 // only results from another connection or a reassigned job ID.
@@ -542,7 +565,7 @@ async fn session(
                 anyhow::ensure!(pending.len()<4096,"pool stopped acknowledging shares");
                 if let Some(share)=pending.enqueue(share) {
                     stats.shares_sent.fetch_add(1, Ordering::Relaxed);
-                    proto::write_message(&mut send, &PoolMessage::Share { job_id: share.job.job_id, nonce: hex::encode(share.nonce) }).await?;
+                    link.submit(share.job.job_id, hex::encode(share.nonce)).await?;
                 }
             }
         }

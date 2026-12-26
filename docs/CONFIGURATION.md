@@ -1,6 +1,6 @@
 # Configure Your Electricity Cost
 
-This guide applies to MeGaMiNeR V4.0.0. For supported NVIDIA drivers, see
+This guide applies to MeGaMiNeR V4.0.1. For supported NVIDIA drivers, see
 [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
 
 The miner uses your electricity rate to estimate GPU electricity cost. Enter the price in dollars per kilowatt-hour (USD/kWh). If your
@@ -117,7 +117,7 @@ The wallet template remains `%WAL%.%WORKER_NAME%`. Save and apply the flight
 sheet, then restart the miner if needed. Press `I` and check for `rate
 $0.08/kWh`. These flight-sheet arguments persist when the sheet is reapplied.
 See the [step-by-step HiveOS guide](HIVEOS_CONFIGURATION.md) and example
-[`hive/megaminer-z0-flight-sheet.json`](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.0/hive/megaminer-z0-flight-sheet.json).
+[`hive/megaminer-z0-flight-sheet.json`](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/hive/megaminer-z0-flight-sheet.json).
 
 ## Example estimate
 
@@ -153,7 +153,7 @@ wrapper; it rejects arbitrary CLI arguments.
 | `--gpu-batch` | Sets nonces per GPU launch; default CUDA `8388608`, wgpu `4194304`. | Positive integer; example `--gpu-batch 8388608`. Alias: `--cuda-batch`. | Check stability and accepted shares. Restore the engine default if the GPU reports errors. |
 | `--gpu-throttle-ms` | Pauses between GPU launches; default `0` ms. | Zero or a positive number of milliseconds; example `--gpu-throttle-ms 10`. | Check hashrate and desktop responsiveness. Remove the option to restore zero. |
 | `--allow-integrated` | Allows integrated GPUs when a discrete GPU is present; default off. | Add `--allow-integrated` to enable. | Check the GPU rows and selected device indices. Remove the option to disable. |
-| `--pool-site` / `--pool` | The v4.0.0 mainnet client requires the official Z0 site and QPoW endpoint. | Example website: `--pool-site https://pool.z0.network`; direct QUIC address: `--pool mine.z0.network:7777`. | Check Pool and connection status. Do not use SHA256D or Scrypt endpoints for QPoW. |
+| `--pool-site` / `--pool` | Select the QPoW endpoint. Default is the official mainnet discovery site. See [Pool configuration](POOL_CONFIGURATION.md) for independent QUIC sites and Stratum setup status. | Use a registered account for that operator. |
 | `--pool-cert-sha256` / `--pool-cert-sha256-file` | Supplies the pool certificate fingerprint; default is discovered from the pool site. | A 64-character hex fingerprint or a file containing it. The options conflict. | Check pool connection errors and compare the fingerprint with the pool's published value. |
 | `--token` / `Z0_POOL_TOKEN` / `--token-file` | Supplies a pool miner token when required; no default. | Use the pool-issued token or a file containing it. The direct and file options conflict. | Keep the token private. If authentication fails, obtain a current token from the pool. |
 | `--reconnect-secs` | Wait between reconnect attempts; default `5` seconds. | Non-negative integer; `0` exits instead of reconnecting. | Check connection events. Restore `5` if automatic recovery is desired. |
@@ -184,14 +184,12 @@ share count ratios do not measure the fee.
 `Space` pauses the visible activity log while mining continues. `End` resumes
 live activity. `C` cycles neon, black and white, then visible grayscale.
 `MV` is measured GPU core voltage in millivolts. On Linux, the optional NVAPI
-voltage rail query is read-only and has been tested on the development Ampere
-GPUs. Other fields remain unavailable when their driver queries fail. `D` shows
+voltage rail query reads this value when the driver supplies it. Other fields remain unavailable when their driver queries fail. `D` shows
 static hardware specifications and measured clocks separately. HiveOS lock
 values stay in their original units (e.g. LMEM 405 and NVIDIA memory 810 MHz).
 
 The Linux optional NVAPI primary thermal-channel query exposes hotspot and
-memory temperatures when the driver reports a mapped channel. The tested Ampere
-GPUs returned a valid hotspot channel and no memory-temperature channel.
+memory temperatures when the driver reports a mapped channel. Support can differ for hotspot and memory temperature on the same card.
 The memory-temperature display also uses NVIDIA's NVML field when available.
 
 ### OC columns when HiveOS settings are absent
@@ -207,4 +205,4 @@ GPU worker recovery is automatic. A returned device error has a bounded retry bu
 
 ## Source and customization
 
-[Command-line options](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/src/miner/cli.rs) · [fee schedule](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/src/miner/fee.rs) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)
+[Command-line options](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/src/miner/cli.rs) · [fee schedule](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/src/miner/fee.rs) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)

@@ -1,0 +1,149 @@
+name: Build and attest release candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/release-candidate/*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    env:
+      MEGAMINER_SOURCE_COMMIT: ${{ github.sha }}
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Check release source identity
+        run: git diff --exit-code $env:MEGAMINER_SOURCE_COMMIT HEAD -- src quantus Cargo.toml Cargo.lock rust-toolchain.toml
+      - name: Select pinned Rust and package version
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $v = ((cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object name -eq 'z0-miner').version
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          "RELEASE_VERSION=$v" >> $env:GITHUB_ENV
+      - name: Use portable build paths
+        shell: pwsh
+        run: '"RUSTFLAGS=--remap-path-prefix=$env:USERPROFILE=/build --remap-path-prefix=$env:GITHUB_WORKSPACE=/src" >> $env:GITHUB_ENV'
+      - name: Build optimized CUDA miner
+        run: cargo build --locked --release --workspace --target x86_64-pc-windows-msvc --no-default-features --features cuda
+      - name: Run Windows release regression suite
+        run: cargo test --locked --release --workspace --all-targets --target x86_64-pc-windows-msvc --no-default-features --features cuda
+      - name: Package Windows miner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = New-Item -Type Directory "$env:RUNNER_TEMP/package"
+          Copy-Item target/x86_64-pc-windows-msvc/release/z0-miner.exe,packaging/windows/start-miner.cmd,README.md,LICENSE,LICENSE.upstream,NOTICE,CHANGELOG.md -Destination $dir
+          Copy-Item docs -Destination $dir -Recurse
+          New-Item -Type Directory "$dir/quantus"
+          Copy-Item quantus/LICENSE "$dir/quantus/LICENSE"
+          New-Item -Type Directory "$dir/packaging/windows" -Force
+          Copy-Item packaging/windows/WINDOWS.md "$dir/packaging/windows/WINDOWS.md"
+          $arc = "$env:RUNNER_TEMP/nvrtc.zip"
+          curl.exe -fL --retry 3 https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-13.5.79-archive.zip -o $arc
+          if ((Get-FileHash $arc).Hash -ne '0cba2291b38b84a7ef9b848ef55a31505694ad5df34391867cd5105d50c0c910') { throw 'NVRTC download checksum mismatch' }
+          Expand-Archive $arc "$env:RUNNER_TEMP/nvrtc"
+          $dll = @(Get-ChildItem "$env:RUNNER_TEMP/nvrtc" -Recurse -Filter 'nvrtc64_*.dll' | Where-Object { $_.Name -notmatch 'alt|builtins' })
+          if ($dll.Count -ne 1) { throw "Expected one NVRTC runtime, found $($dll.Count)" }
+          Copy-Item $dll[0].FullName "$dir/nvrtc.dll"
+          $builtins = @(Get-ChildItem "$env:RUNNER_TEMP/nvrtc" -Recurse -Filter 'nvrtc-builtins64_*.dll' | Where-Object { $_.Name -notmatch 'alt' })
+          if ($builtins.Count -ne 1) { throw 'Expected one NVRTC builtins DLL' }
+          Copy-Item $builtins[0].FullName $dir
+          Get-ChildItem "$env:RUNNER_TEMP/nvrtc" -Recurse -File -Include 'LICENSE*','EULA*' | ForEach-Object { Copy-Item $_.FullName "$dir/NVIDIA-$($_.Name)" }
+          $name = "MeGaMiNeR-Z0-Miner-v$env:RELEASE_VERSION-windows-x64.zip"
+          Compress-Archive "$dir/*" $name
+          "$((Get-FileHash $name).Hash.ToLower())  $name" | Set-Content -Encoding ascii "$name.sha256"
+          $unpacked = "$env:RUNNER_TEMP/unpacked miner"
+          Expand-Archive $name $unpacked
+          if ((& "$unpacked/z0-miner.exe" --version) -ne "z0-miner $env:RELEASE_VERSION") { throw 'Packaged version mismatch' }
+          $env:Z0_ACCOUNT = 'z0wexample.example'
+          & "$unpacked/start-miner.cmd" --help
+          if ($LASTEXITCODE -ne 0) { throw 'Startup script failed' }
+          python scripts/verify-runtime.py "$unpacked"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged NVRTC check failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows
+          path: |
+            *-windows-x64.zip
+          if-no-files-found: error
+  linux:
+    runs-on: ubuntu-22.04
+    env:
+      JAMMY_SYSROOT: /
+      MEGAMINER_SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install pinned toolchain and authenticate runtime
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.0 --profile minimal
+          arc=cuda_nvrtc-linux-x86_64-13.5.79-archive
+          curl --fail --location --retry 3 "https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvrtc/linux-x86_64/$arc.tar.xz" -o "$RUNNER_TEMP/runtime.tar.xz"
+          echo "cbca98465aca0b57ff78c9c0020143dea77aa49d948f889a7bc5917470e65613  $RUNNER_TEMP/runtime.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/runtime.tar.xz" -C "$RUNNER_TEMP"
+          echo "CUDA_LIB_DIR=$RUNNER_TEMP/$arc/lib" >> "$GITHUB_ENV"
+          test -s "$RUNNER_TEMP/$arc/LICENSE"
+          echo "NVRTC_LICENSE_FILE=$RUNNER_TEMP/$arc/LICENSE" >> "$GITHUB_ENV"
+      - name: Test shipping backend and build for GLIBC 2.35
+        run: |
+          cargo +1.99.0 test --locked --release --workspace --all-targets --no-default-features --features cuda
+          bash scripts/build-linux-release.sh
+          bash scripts/package-linux-release.sh
+      - name: Check extracted packages and bundle matching source
+        run: |
+          set -euo pipefail
+          version=$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[]|select(.name=="z0-miner")|.version')
+          archive="$PWD/dist/megaminer-z0-$version.tar.gz"
+          bash hive/test-pool-routing.sh
+          bash hive/test-isolation.sh "$archive" "$PWD/target/release/z0-miner"
+          bash hive/test-stats.sh
+          mkdir "$RUNNER_TEMP/standalone"
+          tar -xzf "dist/MeGaMiNeR-Z0-Miner-v$version-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/standalone"
+          cd "$RUNNER_TEMP/standalone/MeGaMiNeR-Z0-Miner-v$version-linux-x86_64"
+          sha256sum -c z0-miner.sha256 runtime-libraries.sha256
+          test "$(./z0-miner --version)" = "z0-miner $version"
+          standalone="$PWD"
+          cd "$GITHUB_WORKSPACE"
+          LD_LIBRARY_PATH="$standalone/lib" python3 scripts/verify-runtime.py "$standalone"
+          git archive --format=tar.gz --prefix="MeGaMiNeR-Z0-Miner-$version/" "$GITHUB_SHA" > "dist/MeGaMiNeR-Z0-Miner-v$version-source.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-hiveos-source
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  attest:
+    needs: [windows, linux]
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: candidate
+          merge-multiple: true
+      - name: Bind exact bytes to version and source
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['version'])")
+          python3 scripts/test-release-manifest.py
+          python3 scripts/release-manifest.py write candidate "$version" "$GITHUB_SHA"
+          python3 scripts/release-manifest.py verify candidate "$version" "$GITHUB_SHA"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: candidate/*
+          create-storage-record: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-candidate
+          path: candidate/*
+          if-no-files-found: error

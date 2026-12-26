@@ -3,6 +3,8 @@
 //! Same framing as the Quantus miner protocol (4-byte big-endian length, then JSON), but its own
 //! ALPN and message set, because the Quantus job has no nonce-prefix or share-target field.
 
+pub mod stratum;
+
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 

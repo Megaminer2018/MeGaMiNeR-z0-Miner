@@ -1,5 +1,5 @@
 {
-  "name": "Z0 MeGaMiNeR v4.0.0",
+  "name": "Z0 MeGaMiNeR v4.0.1",
   "isFavorite": false,
   "items": [
     {
@@ -13,7 +13,7 @@
         "url": "https://pool.z0.network",
         "miner": "megaminer-z0",
         "template": "%WAL%.%WORKER_NAME%",
-        "install_url": "https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz",
+        "install_url": "https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.1/megaminer-z0-4.0.1.tar.gz",
         "user_config": "--algorithm Z0"
       },
       "pool_geo": []

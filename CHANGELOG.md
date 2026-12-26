@@ -1,4 +1,12 @@
-# Changes in 4.0.0
+# Changelog
+
+## 4.0.1
+
+- Choose a Z0 QPoW pool in the flight sheet or command line. HTTPS discovery connects to the selected operator’s QUIC lane. Stratum endpoints accept the pool’s account, worker name and mining password.
+- Connect to Rabid Pool with its issued worker ID or HimPool with its short Z0 address. The miner handles HimPool’s initial and replacement jobs.
+- Download the compiled miner for Windows, Linux or HiveOS with its CUDA runtime compiler included. Matching source, per-file SHA-256 checksums and a release manifest are available for independent verification.
+
+## 4.0.0
 
 [Source and upstream credits](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md) · [Changes since 3.2.0](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/compare/v3.2.0...v4.0.0)
 

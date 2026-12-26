@@ -1,8 +1,8 @@
-# Rust dependencies for MeGaMiNeR Z0 v4.0.0
+# Rust dependencies for MeGaMiNeR Z0 v4.0.1
 
-[Customization guide](SOURCES.md) · [Pinned Cargo.lock](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/Cargo.lock)
+[Customization guide](SOURCES.md) · [Pinned Cargo.lock](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/Cargo.lock)
 
-The lockfile lists 386 crates.io package versions, one Git dependency and five local packages. Links below open the corresponding source trees on docs.rs. The lockfile includes build, test, optional and platform-specific packages. A particular binary uses a subset. To inspect the CUDA dependency graph locally, run `cargo tree --locked --no-default-features --features cuda` in the tagged checkout.
+The lockfile lists 387 crates.io package versions, one Git dependency and five local packages. Links below open the corresponding source trees on docs.rs. The lockfile includes build, test, optional and platform-specific packages. A particular binary uses a subset. To inspect the CUDA dependency graph locally, run `cargo tree --locked --no-default-features --features cuda` in the tagged checkout.
 
 The [Git dependency qpow-math](https://github.com/Quantus-Network/chain/tree/5ea94cb1e5347b12d091b6fa9f9234ceb897ec42/qpow-math) is pinned separately. Local packages are [z0-miner](../Cargo.toml), [pow-core](../quantus/crates/pow-core), [engine-cpu](../quantus/crates/engine-cpu), [engine-cuda](../quantus/crates/engine-cuda) and [engine-gpu](../quantus/crates/engine-gpu).
 
@@ -311,6 +311,7 @@ The [Git dependency qpow-math](https://github.com/Quantus-Network/chain/tree/5ea
 - [tinyvec 1.13.3](https://docs.rs/crate/tinyvec/1.13.3/source/)
 - [tokio 1.54.1](https://docs.rs/crate/tokio/1.54.1/source/)
 - [tokio-macros 2.7.2](https://docs.rs/crate/tokio-macros/2.7.2/source/)
+- [tokio-rustls 0.26.6](https://docs.rs/crate/tokio-rustls/0.26.6/source/)
 - [toml_datetime 1.1.3+spec-1.1.0](https://docs.rs/crate/toml_datetime/1.1.3+spec-1.1.0/source/)
 - [toml_edit 0.25.21+spec-1.1.0](https://docs.rs/crate/toml_edit/0.25.21+spec-1.1.0/source/)
 - [toml_parser 1.1.7+spec-1.1.0](https://docs.rs/crate/toml_parser/1.1.7+spec-1.1.0/source/)

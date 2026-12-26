@@ -6,9 +6,11 @@ jobs:
   regression:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: rustup toolchain install 1.99.0 --profile minimal
       - run: cargo test --locked --release --workspace --all-targets --no-default-features --features cuda
       - run: cargo build --locked --release --workspace --no-default-features --features cuda
       - run: target/release/z0-miner --version
       - run: bash hive/test-stats.sh
+      - run: bash hive/test-pool-routing.sh
+      - run: python3 scripts/test-release-manifest.py

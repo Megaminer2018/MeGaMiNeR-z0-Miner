@@ -7,6 +7,7 @@
 //!
 //! The pool server builds the same sources: keep it free of pool-only dependencies.
 
+use std::io::Read;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -120,28 +121,21 @@ impl Lane {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("z0-miner/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 
-fn body(r: Result<ureq::Response, ureq::Error>, url: &str) -> anyhow::Result<Value> {
-    let (ok, text) = match r {
-        Ok(r) => (true, r.into_string()?),
-        Err(ureq::Error::Status(code, r)) => (
-            false,
-            format!("HTTP {code}: {}", r.into_string().unwrap_or_default()),
-        ),
-        Err(e) => anyhow::bail!("{url}: {e}"),
-    };
-    let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"error": text}));
-    if !ok {
-        anyhow::bail!(
-            "{url}: {}",
-            v["error"].as_str().map(str::to_string).unwrap_or(text)
-        );
+fn body(r: Result<ureq::Response, ureq::Error>) -> anyhow::Result<Value> {
+    match r {
+        Ok(response) if response.status() == 200 => Ok(serde_json::from_reader(
+            response.into_reader().take(1_048_576),
+        )?),
+        Ok(response) => anyhow::bail!("unexpected pool HTTP status {}", response.status()),
+        Err(ureq::Error::Status(code, _)) => anyhow::bail!("pool returned HTTP {code}"),
+        Err(_) => anyhow::bail!("pool HTTP connection failed"),
     }
-    Ok(v)
 }
 
 /// Pick `algo`'s lane out of a `/api/config` document.
@@ -178,7 +172,7 @@ pub fn lane_from_config(cfg: &Value, algo: &str) -> anyhow::Result<Lane> {
 /// Ask the pool's website for `algo`'s lane.
 pub fn fetch_lane(site: &str, algo: &str) -> anyhow::Result<Lane> {
     let url = format!("{}/api/config", site.trim_end_matches('/'));
-    let cfg = body(agent().get(&url).call(), &url)?;
+    let cfg = body(agent().get(&url).call())?;
     lane_from_config(&cfg, algo)
 }
 
@@ -190,12 +184,105 @@ pub fn register(site: &str, address: &str) -> anyhow::Result<String> {
             .post(&url)
             .set("Content-Type", "application/json")
             .send_string(&json!({"address": address}).to_string()),
-        &url,
     )?;
     v["worker_id"]
         .as_str()
         .map(str::to_string)
         .ok_or_else(|| anyhow::anyhow!("{url}: no worker_id in the answer"))
+}
+
+/// Obtain the developer identity from the selected operator and read it back
+/// independently. Only the configured developer payout is sent to registration.
+pub fn registered_payout(api: &str, payout: &str) -> anyhow::Result<String> {
+    let client = agent();
+    let registration = body(
+        client
+            .post(&format!("{api}/register"))
+            .set("Content-Type", "application/json")
+            .send_string(&json!({"address": payout}).to_string()),
+    )?;
+    let id = registration["worker_id"]
+        .as_str()
+        .filter(|id| {
+            !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric())
+        })
+        .ok_or_else(|| anyhow::anyhow!("operator did not issue a usable payout worker"))?;
+    if matches!(
+        api,
+        "https://miners.science/z0/api" | "https://miners.science/z0/solo/api"
+    ) {
+        // This operator issues the on-chain short address itself as the worker ID.
+        // Pin the independently verified pair so a changed fee wallet fails closed.
+        let verified_pair = (
+            "cfe54281b18e3b7a98ba8bfee2e5e251afa3f72c8bc0ba0dc11847e719b2c214",
+            "d6ad952d28dbae559ecce0363abb8c0fbcae07e6efdce2f5eb03c73fbc3982d1",
+        );
+        verify_science_payout(payout, id, &registration, verified_pair)?;
+        let lookup = body(
+            client
+                .post(&format!("{api}/register"))
+                .set("Content-Type", "application/json")
+                .send_string(&json!({"address": id}).to_string()),
+        )?;
+        anyhow::ensure!(
+            lookup["worker_id"].as_str() == Some(id),
+            "short-form registration disagrees"
+        );
+        return Ok(id.to_owned());
+    }
+    let record = if matches!(
+        api,
+        "https://z0.innovpool.com/api" | "https://z0.innovpool.com/solo/api"
+    ) {
+        // The operator's separate lookup accepts the payout itself. This checks the
+        // long-address mapping, including after a fresh install with no local cache.
+        body(
+            client
+                .post("https://z0.innovpool.com/api/v1/miner")
+                .set("Content-Type", "application/json")
+                .send_string(&json!({"address": payout}).to_string()),
+        )?
+    } else {
+        body(client.get(&format!("{api}/miner/{id}")).call())?
+    };
+    verify_payout_record(id, &registration, &record)?;
+    Ok(id.to_owned())
+}
+
+fn verify_science_payout(
+    payout: &str,
+    worker: &str,
+    registration: &Value,
+    verified_pair: (&str, &str),
+) -> anyhow::Result<()> {
+    use sha2::{Digest, Sha256};
+    anyhow::ensure!(
+        registration["long"] == true
+            && registration["saved"] == "known"
+            && hex::encode(Sha256::digest(payout.as_bytes())) == verified_pair.0
+            && hex::encode(Sha256::digest(worker.as_bytes())) == verified_pair.1,
+        "operator did not confirm the verified developer payout pair"
+    );
+    Ok(())
+}
+
+fn verify_payout_record(id: &str, registration: &Value, record: &Value) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        record["worker_id"].as_str() == Some(id),
+        "operator lookup returned a different worker"
+    );
+    anyhow::ensure!(
+        record["address_refused"].is_null() || record["address_refused"] == false,
+        "operator refused payout registration"
+    );
+    if let Some(address) = registration.get("address") {
+        anyhow::ensure!(
+            address.as_str().is_some_and(|s| !s.is_empty())
+                && record.get("address") == Some(address),
+            "registered payout and worker lookup disagree"
+        );
+    }
+    Ok(())
 }
 
 /// A worker name is `<worker-id>.<rig>`: the rig part keeps to what Stratum usernames allow.
@@ -245,6 +332,40 @@ pub fn first_run_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn science_requires_an_operator_confirmed_canonical_payout_pair() {
+        let payout = "fixture long address";
+        let short = "fixture short address";
+        let pair = (
+            "c2e64f8ed264b9ab9950edfdb3b74c2b7e3e2f6812409ed159032dca06ea3a84",
+            "7aa64f0a084157f715b4ba69d69ae5708a9d67ceaf6a32bfbb2d7a7fffb7ecb2",
+        );
+        let known = json!({"long":true,"saved":"known"});
+        assert!(verify_science_payout(payout, short, &known, pair).is_ok());
+        assert!(verify_science_payout("different payout", short, &known, pair).is_err());
+        assert!(verify_science_payout(payout, "different worker", &known, pair).is_err());
+        for registration in [
+            json!({}),
+            json!({"long":false,"saved":"known"}),
+            json!({"long":true,"saved":"unknown"}),
+        ] {
+            assert!(verify_science_payout(payout, short, &registration, pair).is_err());
+        }
+    }
+
+    #[test]
+    fn developer_registration_rejects_identity_disagreement() {
+        let registration = json!({"worker_id":"dev","address":"address preview"});
+        for record in [
+            json!({"worker_id":"user","address":"address preview"}),
+            json!({"worker_id":"dev","address":"another address"}),
+            json!({"worker_id":"dev","address":"address preview","address_refused":true}),
+        ] {
+            assert!(verify_payout_record("dev", &registration, &record).is_err());
+        }
+        assert!(verify_payout_record("dev", &registration, &registration).is_ok());
+    }
 
     #[test]
     fn defaults() {

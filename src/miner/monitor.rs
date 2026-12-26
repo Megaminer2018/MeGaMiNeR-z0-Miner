@@ -9,6 +9,8 @@ use std::{
 struct State {
     workers: Vec<(String, &'static str)>,
     pool: String,
+    transport: &'static str,
+    session_endpoint: String,
     rig: String,
     worker: String,
     engine: String,
@@ -45,7 +47,7 @@ pub fn snapshot() -> Value {
     } else {
         "user"
     };
-    json!({"workers":s.workers,"pool":s.pool,"rig":s.rig,"worker":s.worker,"engine":s.engine,
+    json!({"workers":s.workers,"pool":if s.since.is_some() && s.dev { &s.session_endpoint } else { &s.pool },"transport":s.transport,"rig":s.rig,"worker":s.worker,"engine":s.engine,
         "connected":s.since.is_some(),"connection_secs":age(s.since),"job_age":age(s.job),
         "share_age":age(s.accepted),"latency_ms":s.latency,"difficulty":s.difficulty,
         "fee":format!("2% {phase}"),"developer_ar":&s.ar[1][..2],"developer_stale":s.ar[1][2],
@@ -75,7 +77,7 @@ pub fn clock(t: [u64; 2], pos: u64, session: [u64; 2], legacy: bool) {
     s.session_totals = session;
     s.legacy_history = legacy;
 }
-pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool) {
+pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool, official: bool) {
     let (worker, rig) = account.split_once('.').unwrap_or((account, ""));
     *STATE.lock().unwrap() = State {
         worker: worker.into(),
@@ -87,7 +89,7 @@ pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool) 
         enabled,
         ..Default::default()
     };
-    if enabled {
+    if official {
         std::thread::spawn(|| loop {
             let height = ureq::get("https://pool.z0.network/api/stats")
                 .timeout(Duration::from_secs(5))
@@ -100,7 +102,7 @@ pub fn init(pool: &str, account: &str, n: usize, engine: String, enabled: bool) 
             std::thread::sleep(Duration::from_secs(30));
         });
     }
-    if !enabled || !worker.chars().all(|c| c.is_ascii_alphanumeric()) {
+    if !official || !worker.chars().all(|c| c.is_ascii_alphanumeric()) {
         return;
     }
     let url = format!("https://pool.z0.network/api/miner/{worker}");
@@ -129,10 +131,12 @@ fn z0_pool_height(data: &Value) -> Option<u64> {
     }
     z0["height"].as_u64()
 }
-pub fn connected(dev: bool) {
+pub fn connected(dev: bool, transport: &'static str, endpoint: &str) {
     let mut s = STATE.lock().unwrap();
     s.since = Some(Instant::now());
     s.dev = dev;
+    s.transport = transport;
+    s.session_endpoint = endpoint.to_owned();
     s.latency = None;
     s.difficulty = None;
     s.job = None;

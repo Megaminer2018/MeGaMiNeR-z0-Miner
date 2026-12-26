@@ -1,5 +1,9 @@
 # HiveOS configuration
 
+The table below configures the official Z0 pool. For other operators, use the [pool-specific wallet, URL and password settings](POOL_CONFIGURATION.md).
+
+The archive includes its HiveOS scripts, engine and runtime libraries. Check [host drivers and command-line tools](NVIDIA_DRIVERS.md) if GPU detection, wallet registration or statistics are missing.
+
 ## Enter the flight sheet values
 
 1. Sign in to HiveOS and select your farm.
@@ -11,7 +15,7 @@
 |---|---|
 | Miner | Custom |
 | Custom miner name | `megaminer-z0` |
-| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz` |
+| Installation URL | `https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.1/megaminer-z0-4.0.1.tar.gz` |
 | Hash algorithm | Leave unselected |
 | Wallet | Your registered Z0 Worker ID or configured Z0 wallet |
 | Wallet and worker template | `%WAL%.%WORKER_NAME%` |
@@ -46,10 +50,10 @@ On the HiveOS shell, download the `.sha256` file beside the archive and verify
 it before installation:
 
 ```bash
-sha256sum -c megaminer-z0-4.0.0.tar.gz.sha256
+sha256sum -c megaminer-z0-4.0.1.tar.gz.sha256
 ```
 
-The checksum file must be downloaded from the same V4.0.0 GitHub release as
+The checksum file must be downloaded from the same V4.0.1 GitHub release as
 the archive.
 
 ## Clock and power information
@@ -71,7 +75,7 @@ PL shows a configured limit with C or the effective driver limit with E. MV show
 - If a driver update causes a problem, follow the rollback steps in
   [NVIDIA driver requirements](NVIDIA_DRIVERS.md).
 
-### Keep your theme and developer time when upgrading to 4.0.0
+### Keep your theme and developer time when upgrading to 4.0.1
 
 HiveOS removes the previous custom miner directory when it installs a different
 archive or when you force installation. This package stores theme and fee checkpoints
@@ -103,7 +107,7 @@ Use the installed miner account's normal permissions. The log directory must
 survive reboot and reinstall for persistence; HiveOS RAM logging or external
 log deletion can remove the state. Verify persistence before production use.
 
-After installation, verify the executable and wrapper match the candidate:
+After installation, verify the executable and wrapper match the downloaded release:
 
 ```bash
 cd /hive/miners/custom/megaminer-z0
@@ -118,4 +122,4 @@ If HiveOS shows the miner as online while a GPU is idle, check the dashboard wor
 
 ## Source and customization
 
-[Flight sheet handling](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/hive/h-config.sh) · [worker registration](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/ed974246123137f451c8b682e6832d4a3797eba8/hive/h-run.sh) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)
+[Flight sheet handling](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/hive/h-config.sh) · [worker registration](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/v4.0.1/hive/h-run.sh) · [Customization guide, upstream credits and dependencies](https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/blob/main/docs/SOURCES.md)

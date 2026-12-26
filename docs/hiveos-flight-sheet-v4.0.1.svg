@@ -7,7 +7,7 @@
   <text x="144" y="41" fill="#bbc4d0" font-family="Arial,sans-serif" font-size="16">Farm  /  Flight Sheets  /  Add Flight Sheet</text>
   <rect x="50" y="94" width="1020" height="778" rx="10" fill="#fff" stroke="#d8dee6"/>
   <text x="82" y="142" fill="#202a35" font-family="Arial,sans-serif" font-size="26" font-weight="700">Create Flight Sheet</text>
-  <text x="82" y="174" fill="#687584" font-family="Arial,sans-serif" font-size="15">Production example for MeGaMiNeR Z0 Miner v4.0.0</text>
+  <text x="82" y="174" fill="#687584" font-family="Arial,sans-serif" font-size="15">Production example for MeGaMiNeR Z0 Miner v4.0.1</text>
   <line x1="82" y1="194" x2="1038" y2="194" stroke="#e6eaf0"/>
 
   <text x="82" y="230" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">COIN</text>
@@ -16,7 +16,7 @@
   <text x="500" y="277" fill="#718092" font-family="Arial,sans-serif" font-size="17">▾</text>
   <text x="570" y="230" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">FLIGHT SHEET NAME</text>
   <rect x="570" y="244" width="468" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
-  <text x="590" y="277" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Z0 MeGaMiNeR v4.0.0</text>
+  <text x="590" y="277" fill="#202a35" font-family="Arial,sans-serif" font-size="17">Z0 MeGaMiNeR v4.0.1</text>
 
   <text x="82" y="337" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">WALLET / WORKER ID</text>
   <rect x="82" y="351" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
@@ -37,7 +37,7 @@
 
   <text x="82" y="591" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">INSTALL URL</text>
   <rect x="82" y="605" width="956" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
-  <text x="102" y="638" fill="#202a35" font-family="Arial,sans-serif" font-size="14">https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.0/megaminer-z0-4.0.0.tar.gz</text>
+  <text x="102" y="638" fill="#202a35" font-family="Arial,sans-serif" font-size="14">https://github.com/Megaminer2018/MeGaMiNeR-z0-Miner/releases/download/v4.0.1/megaminer-z0-4.0.1.tar.gz</text>
 
   <text x="82" y="705" fill="#3d4855" font-family="Arial,sans-serif" font-size="14" font-weight="700">WALLET / WORKER TEMPLATE</text>
   <rect x="82" y="719" width="450" height="52" rx="5" fill="#fff" stroke="#aeb8c4"/>
